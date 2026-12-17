@@ -1,5 +1,6 @@
 package com.wallpaperstudio
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,13 +29,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Violet=Color(0xFF7248D9)
-private val Ink=Color(0xFF25232C)
+private val Blue=Color(0xFF0066D6)
+private val Ink=Color(0xFF1C1C1E)
 private val StudioColors=lightColorScheme(
- primary=Violet,onPrimary=Color.White,primaryContainer=Color(0xFFE9E0FF),onPrimaryContainer=Color(0xFF43218B),
- secondary=Color(0xFF665A80),secondaryContainer=Color(0xFFF0E9FA),onSecondaryContainer=Ink,
- background=Color(0xFFF8F7FA),onBackground=Ink,surface=Color(0xFFFFFFFF),onSurface=Ink,
- surfaceVariant=Color(0xFFEDEBF1),onSurfaceVariant=Color(0xFF615E69),outline=Color(0xFFCDC9D5)
+ primary=Blue,onPrimary=Color.White,primaryContainer=Color(0xFFDDEEFF),onPrimaryContainer=Color(0xFF004699),
+ secondary=Color(0xFF595960),secondaryContainer=Color(0xFFE9F2FF),onSecondaryContainer=Ink,
+ background=Color(0xFFF2F2F7),onBackground=Ink,surface=Color(0xFFFFFFFF),onSurface=Ink,
+ surfaceVariant=Color(0xFFE5E5EA),onSurfaceVariant=Color(0xFF636366),outline=Color(0xFFC7C7CC)
 )
 @Composable fun StudioTheme(content:@Composable ()->Unit){MaterialTheme(colorScheme=StudioColors,content=content)}
 val studioTabNames=listOf("템플릿","사진","프레임","글자","만화","배경","레이어","저장")
@@ -75,19 +76,19 @@ val studioTabDescriptions=listOf("만화 컷과 콜라주 배치를 골라 보�
  }
 }
 @Composable fun StudioIconAction(name:String,label:String,enabled:Boolean=true,onClick:()->Unit){
- IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(40.dp).semantics{contentDescription=label}){
+ IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(44.dp).semantics{contentDescription=label}){
  StudioGlyph(name,color=if(enabled)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha=.28f))
  }
 }
 @Composable fun StudioHeader(canUndo:Boolean,canRedo:Boolean,onBack:()->Unit,onUndo:()->Unit,onRedo:()->Unit,onHelp:()->Unit,onUpdate:()->Unit,onSave:()->Unit){
  var menu by remember{mutableStateOf(false)}
- Surface(shadowElevation=1.dp){
- Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+ Surface(color=Color.White.copy(alpha=.88f)){
+ Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
  StudioIconAction("back","홈",onClick=onBack)
  Image(painterResource(R.drawable.studio_icon),null,Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)))
  Spacer(Modifier.width(7.dp))
  Column(Modifier.weight(1f)){
- Text("Wallpaper Studio",fontSize=16.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+ Text("편집",fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
  Text("나만의 배경화면",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
  }
  StudioIconAction("undo","실행 취소",canUndo,onUndo)
@@ -106,19 +107,20 @@ val studioTabDescriptions=listOf("만화 컷과 콜라주 배치를 골라 보�
 @Composable fun StudioSideTool(icon:String,label:String,active:Boolean=false,enabled:Boolean=true,onClick:()->Unit){
  Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(13.dp),color=if(active)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,shadowElevation=1.dp,modifier=Modifier.width(48.dp).heightIn(min=45.dp)){
  Column(Modifier.padding(horizontal=2.dp,vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)){
- StudioGlyph(icon,Modifier.size(20.dp),if(active)Violet else LocalContentColor.current)
- Text(label,fontSize=10.sp,lineHeight=12.sp,maxLines=2,color=if(active)Violet else LocalContentColor.current)
+ StudioGlyph(icon,Modifier.size(20.dp),if(active)Blue else LocalContentColor.current)
+ Text(label,fontSize=10.sp,lineHeight=12.sp,maxLines=2,color=if(active)Blue else LocalContentColor.current)
  }
  }
 }
 @Composable fun StudioTabs(selected:Int,onSelect:(Int)->Unit){
- Surface(shadowElevation=2.dp,shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp)){
+ Surface(Modifier.padding(horizontal=8.dp,vertical=4.dp),color=Color.White.copy(alpha=.9f),shadowElevation=2.dp,shape=RoundedCornerShape(26.dp)){
  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=5.dp)){
- val itemWidth=maxOf(47.dp,maxWidth/8)
+ val itemWidth=maxOf(48.dp,(maxWidth-7.dp)/8)
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(1.dp)){
  studioTabNames.forEachIndexed{i,title->
  val active=i==selected
- Surface(onClick={onSelect(i)},shape=RoundedCornerShape(13.dp),color=if(active)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,contentColor=if(active)Color.White else MaterialTheme.colorScheme.onSurface,modifier=Modifier.width(itemWidth).height(56.dp).semantics{contentDescription=title}){
+ val tint by animateColorAsState(if(active)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,label="tab")
+ Surface(onClick={onSelect(i)},shape=RoundedCornerShape(19.dp),color=tint,contentColor=if(active)Blue else MaterialTheme.colorScheme.onSurface,modifier=Modifier.width(itemWidth).height(52.dp).semantics{contentDescription=title}){
  Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
  StudioGlyph(tabIcons[i],Modifier.size(21.dp));Spacer(Modifier.height(4.dp));Text(title,fontSize=10.sp,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal)
  }
@@ -144,11 +146,12 @@ val studioTabDescriptions=listOf("만화 컷과 콜라주 배치를 골라 보�
  }
 }
 @Composable fun StudioModeCard(title:String,subtitle:String,glyph:String,onClick:()->Unit){
- Surface(onClick=onClick,shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface,tonalElevation=1.dp,shadowElevation=1.dp,modifier=Modifier.fillMaxWidth()){
- Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
- Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){StudioGlyph(glyph,color=Violet)}
+ Surface(onClick=onClick,shape=RoundedCornerShape(22.dp),color=MaterialTheme.colorScheme.surface,tonalElevation=1.dp,shadowElevation=1.dp,modifier=Modifier.fillMaxWidth()){
+ Row(Modifier.padding(17.dp),verticalAlignment=Alignment.CenterVertically){
+ Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){StudioGlyph(glyph,color=Blue)}
  Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.SemiBold);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
- Text("›",fontSize=24.sp,color=Violet)
+ Text("›",fontSize=24.sp,color=Blue)
  }
  }
 }
+

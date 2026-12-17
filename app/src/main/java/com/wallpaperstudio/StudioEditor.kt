@@ -60,7 +60,10 @@ private val LocalSliderTransaction=staticCompositionLocalOf{SliderTransaction({}
  var active by remember{mutableStateOf(false)}
  val latest by rememberUpdatedState(transaction)
  DisposableEffect(Unit){onDispose{if(active)latest.end()}}
- Text(label+"  "+String.format(java.util.Locale.US,"%.2f",value))
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+ Text(label,fontWeight=FontWeight.Medium)
+ Text(String.format(java.util.Locale.US,"%.2f",value),color=MaterialTheme.colorScheme.primary)
+ }
  Slider(value.coerceIn(range.start,range.endInclusive),{v->if(!active){active=true;transaction.begin()};onValue(v)},onValueChangeFinished={if(active){active=false;transaction.end()}},valueRange=range,enabled=enabled)
 }
 @Composable private fun Choices(names:List<String>,current:Int,onSelect:(Int)->Unit){
@@ -100,6 +103,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  var templateFilter by remember{mutableIntStateOf(0)}
  val panelScroll=rememberScrollState()
  LaunchedEffect(section){panelScroll.scrollTo(0)}
+ var fitting by remember{mutableStateOf(false)}
  var exporting by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  val undo=remember{mutableStateListOf<StudioProject>()};val redo=remember{mutableStateListOf<StudioProject>()}
@@ -163,7 +167,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  onBack={showHome=true},onUndo={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)},
  onRedo={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)},
  onHelp={showHelp=true},onUpdate=onUpdate,onSave={section=7;fullPreview=false})
- Row(Modifier.weight(1.25f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal=5.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+ Row(Modifier.weight(1.55f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal=5.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
  Column(Modifier.width(48.dp).fillMaxHeight().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterVertically)){
  StudioSideTool("ratio","6:13"){showHelp=true}
  StudioSideTool("guide","가이드",guides){guides=!guides}
@@ -252,9 +256,26 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  if(!fullPreview){
  StudioTabs(section){section=it}
- Surface(Modifier.weight(1f).fillMaxWidth(),color=MaterialTheme.colorScheme.surface){
+ Surface(Modifier.weight(1f).fillMaxWidth(),shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
  Column(Modifier.fillMaxSize().verticalScroll(panelScroll).padding(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
- StudioPanelTitle(section)
+ if(section==1 && layer?.kind=="photo" && layer.photo.isNotEmpty()){
+ val target=layer
+ Button(enabled=!target.locked && !target.hidden && !fitting,onClick={
+ fitting=true
+ scope.launch{
+ try{
+ val result=withContext(Dispatchers.Default){autoFit(target,requireNotNull(storage.bitmap(target.photo)))}
+ if(selected==target.id && project.layers.any{it==target} && !sliderActive){
+ updateLayer(target.id,{result});dragMode=3
+ }else toast("선택 또는 사진이 변경되어 적용하지 않았습니다")
+ }catch(e:kotlinx.coroutines.CancellationException){throw e}
+ catch(e:Exception){toast("사진을 분석하지 못했습니다")}
+ finally{fitting=false}
+ }
+ },modifier=Modifier.fillMaxWidth()){
+ StudioGlyph("fit");Spacer(Modifier.width(8.dp));Text(if(fitting)"사진 분석 중…" else "자동 맞춤")
+ }
+ }else StudioPanelTitle(section)
  if(section in listOf(1,2,3,4,6))Choices(listOf("레이어 이동","사진 이동","꼭짓점 이동","사진 핀치·회전"),dragMode){dragMode=it}
  when(section){
  0->{
@@ -273,7 +294,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Actions{TextButton(onClick={restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))))}){Text("일반 배경화면")};TextButton(onClick={add(StudioLayer())}){Text("콜라주 프레임 추가")};TextButton(onClick={restore(StudioProject())}){Text("빈 화면")}}
  }
  1->{
- Actions{Button(onClick={pickTarget=null;picker.launch("image/*")}){Text("사진 추가")};TextButton(onClick={fillExisting=false;multi.launch("image/*")}){Text("여러 사진 추가")};TextButton(onClick={fillExisting=true;multi.launch("image/*")}){Text("빈 프레임 채우기")}}
+ Actions{Button(onClick={pickTarget=layer?.takeIf{it.kind=="photo"&&!it.locked&&it.photo.isEmpty()}?.id;picker.launch("image/*")}){Text("사진 추가")};TextButton(onClick={fillExisting=false;multi.launch("image/*")}){Text("여러 사진 추가")};TextButton(onClick={fillExisting=true;multi.launch("image/*")}){Text("빈 프레임 채우기")}}
  if(layer?.kind=="photo"){
  val l=layer
  Actions{TextButton(enabled=!l.locked,onClick={pickTarget=l.id;picker.launch("image/*")}){Text("사진 교체")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photo="")})}){Text("사진 삭제")}}
@@ -422,7 +443,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  }
  }
- if(showHelp)AlertDialog(onDismissRequest={showHelp=false},title={Text("편집 도움말")},text={Text("갤럭시 S24+ 배경화면 비율은 6:13 (1440 × 3120px)입니다.\n\n가이드와 미리보기 확대는 출력 사진에 포함되지 않습니다.\n\n하단에서 사진·프레임·글자 등을 선택하고 이동 모드를 바꿔 편집하세요. 두 손가락으로 사진을 확대·회전하려면 사진 핀치·회전 모드를 선택하세요.")},confirmButton={TextButton(onClick={showHelp=false}){Text("확인")}})
+ if(showHelp)AlertDialog(onDismissRequest={showHelp=false},title={Text("편집 도움말")},text={Text("갤럭시 S24+ 배경화면 비율은 6:13 (1440 × 3120px)입니다.\n\n가이드와 미리보기 확대는 출력 사진에 포함되지 않습니다.\n\n사진 탭의 자동 맞춤은 얼굴과 윤곽을 분석하고 사진 회전을 초기화합니다. 실행 취소로 되돌릴 수 있습니다.\n\n하단에서 사진·프레임·글자 등을 선택하고 이동 모드를 바꿔 편집하세요. 두 손가락으로 사진을 확대·회전하려면 사진 핀치·회전 모드를 선택하세요.")},confirmButton={TextButton(onClick={showHelp=false}){Text("확인")}})
  if(confirmLayout>=0)AlertDialog(onDismissRequest={confirmLayout=-1},title={Text("템플릿 변경")},text={Text("현재 레이어 배치를 새 템플릿으로 교체합니다. 실행 취소가 가능합니다.")},confirmButton={TextButton(onClick={templateIndex=confirmLayout;restore(project.copy(layers=studioTemplate(confirmLayout)));confirmLayout=-1}){Text("적용")}},dismissButton={TextButton(onClick={confirmLayout=-1}){Text("취소")}})
 }
 private fun saveWallpaper(context:Context,project:StudioProject,storage:StudioStorage){
@@ -436,3 +457,4 @@ private fun saveWallpaper(context:Context,project:StudioProject,storage:StudioSt
  resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)
  }catch(e:Throwable){resolver.delete(uri,null,null);if(e is OutOfMemoryError)throw java.io.IOException("메모리가 부족합니다",e);throw e}
 }
+

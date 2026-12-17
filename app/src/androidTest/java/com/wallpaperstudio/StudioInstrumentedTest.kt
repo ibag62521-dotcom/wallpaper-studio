@@ -87,4 +87,27 @@ class StudioInstrumentedTest {
      assertEquals(project,projectFromJson(JSONObject(project.toJson().toString())))
    }finally{result.recycle();source.recycle()}
  }
+
+ @Test fun focusOnRightAndMirror(){
+   val image=Bitmap.createBitmap(400,200,Bitmap.Config.ARGB_8888)
+   image.eraseColor(Color.WHITE)
+   android.graphics.Canvas(image).drawRect(300f,60f,370f,140f,android.graphics.Paint().apply{color=Color.BLACK})
+   val layer=StudioLayer(w=1f,h=1440f/3120f,shape=0)
+   val result=autoFit(layer,image)
+   assertTrue(result.px < -.25f)
+   assertTrue(result.zoom in 1f..1.85f)
+   assertTrue(fitFocus(layer.copy(mirrorPhoto=true),400,200,sceneFocus(image),false).px > .25f)
+   assertEquals(Color.BLACK,image.getPixel(330,100))
+   image.recycle()
+ }
+ @Test fun flatSceneAndFaceBounds(){
+   val image=Bitmap.createBitmap(200,400,Bitmap.Config.ARGB_8888)
+   val layer=StudioLayer(w=1f,h=1440f/3120f,shape=0)
+   val neutral=fitFocus(layer,200,400,sceneFocus(image),false)
+   assertEquals(1f,neutral.zoom,.001f)
+   assertEquals(0f,neutral.py,.001f)
+   val portrait=fitFocus(layer,200,400,RectF(.4f,.1f,.6f,.2f),true)
+   assertTrue(portrait.py>0f && portrait.zoom>1f)
+   image.recycle()
+ }
 }

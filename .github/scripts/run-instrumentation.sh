@@ -6,7 +6,14 @@ shopt -s nullglob
 app=(ci-apks/app/*.apk)
 test=(ci-apks/test/*.apk)
 [[ ${#app[@]} -eq 1 && ${#test[@]} -eq 1 ]] || { echo "Expected exactly one app and one test APK"; exit 1; }
-adb install -t "${app[0]}"
+adb install -t ci-apks/previous/*.apk
+pkg=com.wallpaperstudio.debug
+adb shell run-as "$pkg" touch files-preserved
+adb shell dumpsys package "$pkg" | grep -F "versionCode=$((APP_VERSION_CODE-1)) "
+adb install -r -t "${app[0]}"
+adb shell dumpsys package "$pkg" | grep -F "versionCode=$APP_VERSION_CODE "
+adb shell run-as "$pkg" cat files-preserved
+echo "Upgrade preserved application data"
 adb install -t "${test[0]}"
 component="$(adb shell pm list instrumentation | tr -d '\r' | awk '/target=com\.wallpaperstudio\.debug\)/ {sub(/^instrumentation:/,"",$1); print $1}')"
 [[ "$component" == com.wallpaperstudio.debug.test/androidx.test.runner.AndroidJUnitRunner ]] || { echo "Unexpected instrumentation: $component"; exit 1; }
@@ -15,5 +22,6 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process 
   exit 1
 fi
 count="$(sed -nE 's/^OK \(([0-9]+) tests?\)[[:space:]]*$/\1/p' instrumentation-results/results.txt)"
-[[ "$count" =~ ^[0-9]+$ ]] && (( count >= 5 )) || { echo "Expected at least five successful tests"; exit 1; }
+[[ "$count" =~ ^[0-9]+$ ]] && (( count >= 8 )) || { echo "Expected at least eight successful tests"; exit 1; }
 echo "Verified $count instrumentation tests."
+

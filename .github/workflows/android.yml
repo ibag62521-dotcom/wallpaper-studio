@@ -29,7 +29,20 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile app and instrumentation APKs
-        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          APP_VERSION_CODE=$((GITHUB_RUN_NUMBER - 1)) gradle :app:assembleDebug
+          mkdir previous
+          cp app/build/outputs/apk/debug/app-debug.apk previous/
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WallpaperStudio-unsigned
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previous-version
+          path: previous/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: WallpaperStudio-debug
@@ -51,6 +64,10 @@ jobs:
         with:
           name: WallpaperStudio-debug
           path: ci-apks/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: previous-version
+          path: ci-apks/previous
       - uses: actions/download-artifact@v4
         with:
           name: WallpaperStudio-instrumentation-apk
@@ -119,3 +136,4 @@ jobs:
       - name: Remove private signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/wallpaper.jks"
+
