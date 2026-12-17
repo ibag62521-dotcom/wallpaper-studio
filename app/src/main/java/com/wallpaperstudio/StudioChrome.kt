@@ -68,6 +68,7 @@ val studioTabDescriptions=listOf("만화 컷과 콜라주 배치를 골라 보�
  "minus"->line(5f,12f,19f,12f)
  "ratio"->{rect(7f,3f,10f,18f)}
  "guide"->{rect(3f,3f,18f,18f);line(9f,3f,9f,21f);line(15f,3f,15f,21f);line(3f,9f,21f,9f);line(3f,15f,21f,15f)}
+ "flip"->{poly(3f,8f,21f,8f,17f,4f);poly(21f,16f,3f,16f,7f,20f)}
  "rotate"->{drawArc(color,40f,280f,false,topLeft=p(4f,4f),size=Size(16*u,16*u),style=Stroke(width));poly(13f,2f,20f,4f,18f,11f)}
  else->circle(12f,12f,7f)
  }
