@@ -20,12 +20,17 @@ fun studioPath(l:StudioLayer,w:Float,h:Float):Path {
  11->poly(pts(.5f,0f,1f,1f,0f,1f))
  12->{p.moveTo(-w/2,h/2);p.lineTo(-w/2,0f);p.arcTo(RectF(-w/2,-h/2,w/2,h/2),180f,180f,false);p.lineTo(w/2,h/2);p.close()}
  15->poly(pts(0f,.04f,.12f,0f,.25f,.05f,.40f,.01f,.58f,.06f,.73f,0f,.88f,.05f,1f,.01f,.96f,.23f,1f,.41f,.94f,.58f,1f,.79f,.95f,1f,.78f,.95f,.61f,1f,.44f,.95f,.25f,1f,.12f,.94f,0f,.99f,.05f,.74f,0f,.5f,.05f,.27f))
- 16->if(l.vertices.size>=3)poly(l.vertices) else p.addRect(rect,Path.Direction.CW)
+ 16->if(l.vertices.size>=3){p.fillType=Path.FillType.EVEN_ODD;poly(l.vertices);l.extraContours.filter{it.size>=3}.forEach{poly(it)}} else p.addRect(rect,Path.Direction.CW)
  else->p.addRect(rect,Path.Direction.CW)
  }
  return p
 }
-fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null,releasePhotos:Boolean=false):Bitmap{
+fun studioPhotoRect(l:StudioLayer):RectF {
+ val w=l.w*1440f;val h=l.h*3120f
+ if(l.photoBounds.size==4){val v=l.photoBounds;return RectF((v[0]-.5f)*w,(v[1]-.5f)*h,(v[2]-.5f)*w,(v[3]-.5f)*h)}
+ return when(l.shape){13->RectF(-w*.44f,-h*.46f,w*.44f,h*.31f);14->RectF(-w*.46f,-h*.35f,w*.46f,h*.35f);else->RectF().also{studioPath(l,w,h).computeBounds(it,true)}}
+}
+fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null,releasePhotos:Boolean=false,exportPhoto:((String,Float,Float,Float)->Bitmap?)?=null):Bitmap{
  val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val c=Canvas(b)
  c.scale(width/1440f,height/3120f)
  val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -35,7 +40,8 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val scale=max(rect.width()/img.width,rect.height()/img.height)*zoom
  c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);p.alpha=255;c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
  }
- if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
+ fun load(key:String,rect:RectF,zoom:Float)=if(exportPhoto!=null)exportPhoto(key,rect.width(),rect.height(),zoom) else photo(key)
+ if(project.backgroundPhoto.isNotEmpty())load(project.backgroundPhoto,RectF(0f,0f,1440f,3120f),project.bgZoom)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
  c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);if(alpha<255)c.saveLayerAlpha(null,alpha)
@@ -44,11 +50,10 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  fun strokePath(){if(l.border>0){p.color=l.borderColor;p.strokeWidth=l.border;p.style=Paint.Style.STROKE;c.drawPath(path,p);p.style=Paint.Style.FILL}}
  if(l.kind=="photo"||l.kind=="shape"){
  fillPath(l.fill)
- if(l.kind=="photo"&&l.photo.isNotEmpty())photo(l.photo)?.let{img->
+ if(l.kind=="photo"&&l.photo.isNotEmpty())load(l.photo,studioPhotoRect(l),l.zoom)?.let{img->
  try{
  c.save();c.clipPath(path)
- val pathBounds=RectF();path.computeBounds(pathBounds,true)
- val inner=when(l.shape){13->RectF(rect.left+w*.06f,rect.top+h*.04f,rect.right-w*.06f,rect.bottom-h*.19f);14->RectF(rect.left+w*.04f,rect.top+h*.15f,rect.right-w*.04f,rect.bottom-h*.15f);else->pathBounds}
+ val inner=studioPhotoRect(l)
  if(l.shape==13||l.shape==14)c.clipRect(inner)
  val matrix=ColorMatrix().apply{setSaturation(l.saturation)}
  val k=l.contrast;val t=(1-k)*128+l.brightness
