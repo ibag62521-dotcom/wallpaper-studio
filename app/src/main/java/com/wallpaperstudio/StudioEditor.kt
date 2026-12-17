@@ -39,9 +39,14 @@ import kotlinx.coroutines.withContext
 @Composable private fun Actions(content:@Composable RowScope.()->Unit){
  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,content=content)
 }
+private val LocalSliderTransaction=staticCompositionLocalOf<Pair<()->Unit,()->Unit>>{{} to {}}
 @Composable private fun Num(label:String,value:Float,range:ClosedFloatingPointRange<Float>,enabled:Boolean=true,onValue:(Float)->Unit){
+ val transaction=LocalSliderTransaction.current
+ var active by remember{mutableStateOf(false)}
+ val latest by rememberUpdatedState(transaction)
+ DisposableEffect(Unit){onDispose{if(active)latest.second()}}
  Text(label+"  "+String.format(java.util.Locale.US,"%.2f",value))
- Slider(value.coerceIn(range.start,range.endInclusive),onValue,valueRange=range,enabled=enabled)
+ Slider(value.coerceIn(range.start,range.endInclusive),{v->if(!active){active=true;transaction.first()};onValue(v)},onValueChangeFinished={if(active){active=false;transaction.second()}},valueRange=range,enabled=enabled)
 }
 @Composable private fun Choices(names:List<String>,current:Int,onSelect:(Int)->Unit){
  Actions{names.forEachIndexed{i,n->FilterChip(selected=current==i,onClick={onSelect(i)},label={Text(n)},modifier=Modifier.padding(end=4.dp))}}
@@ -88,9 +93,10 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  var exporting by remember{mutableStateOf(false)}
  val scope=rememberCoroutineScope()
  val undo=remember{mutableStateListOf<StudioProject>()};val redo=remember{mutableStateListOf<StudioProject>()}
+ var sliderActive by remember{mutableStateOf(false)}
  fun toast(s:String){Toast.makeText(context,s,Toast.LENGTH_SHORT).show()}
  fun snapshot(){undo.add(project);if(undo.size>60)undo.removeAt(0);redo.clear()}
- fun change(next:StudioProject){if(project!=next){snapshot();project=next}}
+ fun change(next:StudioProject){if(project!=next){if(!sliderActive)snapshot();project=next}}
  fun updateLayer(id:String,transform:(StudioLayer)->StudioLayer,force:Boolean=false,record:Boolean=true){
  val next=project.copy(layers=project.layers.map{if(it.id==id&&(!it.locked||force))transform(it)else it})
  if(record)change(next)else project=next
@@ -101,8 +107,9 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  fun moveOrder(id:String,delta:Int){val list=project.layers.toMutableList();val i=list.indexOfFirst{it.id==id};if(i<0||list[i].locked)return;val j=(i+delta).coerceIn(0,list.lastIndex);list.add(j,list.removeAt(i));change(project.copy(layers=list))}
  fun pick(uri:Uri?){if(uri==null)return;try{val key=storage.importPhoto(uri);val id=pickTarget;if(id=="background")change(project.copy(backgroundPhoto=key))else if(id!=null)updateLayer(id,{it.copy(photo=key)});else add(StudioLayer(photo=key))}catch(e:Exception){toast("사진 불러오기 실패")}}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){pick(it)}
+ var fillExisting by remember{mutableStateOf(false)}
  val multi=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
- try{val added=uris.map{StudioLayer(photo=storage.importPhoto(it))};if(added.isNotEmpty()){change(project.copy(layers=project.layers+added));choose(added.last().id)}}catch(e:Exception){toast("사진 가져오기 실패")}
+ try{val keys=uris.map{storage.importPhoto(it)};if(keys.isNotEmpty()){val available=keys.toMutableList();val layers=if(fillExisting)project.layers.map{l->if(l.kind=="photo"&&!l.locked&&l.photo.isEmpty()&&available.isNotEmpty())l.copy(photo=available.removeAt(0))else l}else project.layers;val added=available.map{StudioLayer(photo=it)};change(project.copy(layers=layers+added));choose(added.lastOrNull()?.id?:layers.lastOrNull{it.kind=="photo"&&it.photo.isNotEmpty()}?.id)}}catch(e:Exception){toast("사진 가져오기 실패")}
  }
  val view=LocalView.current
  val onDrop by rememberUpdatedState<(DragEvent)->Boolean>({ event->
@@ -135,7 +142,8 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  OutlinedButton(onClick={section=7;showHome=false},modifier=Modifier.fillMaxWidth()){Text("작업 불러오기")}
  TextButton(onClick=onUpdate){Text("업데이트 확인")}
  }
- }else Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)){
+ }else CompositionLocalProvider(LocalSliderTransaction provides ( {if(!sliderActive){snapshot();sliderActive=true}} to {sliderActive=false} )){
+ Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)){
  Text("Wallpaper Studio",style=MaterialTheme.typography.headlineSmall)
  Actions{TextButton(onClick={showHome=true}){Text("홈")};TextButton(onClick=onUpdate){Text("업데이트 확인")};TextButton(enabled=undo.isNotEmpty(),onClick={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("실행 취소")};TextButton(enabled=redo.isNotEmpty(),onClick={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("다시 실행")}}
  Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
@@ -183,7 +191,7 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Actions{TextButton(onClick={restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))))}){Text("일반 배경화면")};TextButton(onClick={add(StudioLayer())}){Text("콜라주 프레임 추가")};TextButton(onClick={restore(StudioProject())}){Text("빈 화면")}}
  }
  1->{
- Actions{Button(onClick={pickTarget=null;picker.launch("image/*")}){Text("사진 추가")};TextButton(onClick={multi.launch("image/*")}){Text("여러 사진 추가")}}
+ Actions{Button(onClick={pickTarget=null;picker.launch("image/*")}){Text("사진 추가")};TextButton(onClick={fillExisting=false;multi.launch("image/*")}){Text("여러 사진 추가")};TextButton(onClick={fillExisting=true;multi.launch("image/*")}){Text("빈 프레임 채우기")}}
  if(layer?.kind=="photo"){
  val l=layer
  Actions{TextButton(enabled=!l.locked,onClick={pickTarget=l.id;picker.launch("image/*")}){Text("사진 교체")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photo="")})}){Text("사진 삭제")}}
@@ -275,7 +283,7 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  }
  4->{
  Actions{TextButton(onClick={add(StudioLayer(kind="bubble",w=.55f,h=.16f,text="대사"))}){Text("말풍선")};TextButton(onClick={add(StudioLayer(kind="effect",w=.95f,h=.8f,border=5f))}){Text("만화 효과")};TextButton(onClick={add(StudioLayer(kind="text",text="!!",fontSize=130f,bold=true,w=.3f,h=.15f))}){Text("효과음")};TextButton(onClick={add(StudioLayer(kind="shape",shape=6,w=.2f,h=.1f))}){Text("장식")}}
- if(layer?.kind=="bubble"){val l=layer;Choices(listOf("일반","생각","외침","사각"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};Choices(listOf("아래","위","왼쪽","오른쪽"),l.tailSide){v->updateLayer(l.id,{it.copy(tailSide=v)})};Num("꼬리 위치",l.tail,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(tail=v)})};Num("꼬리 기울기",l.tailLean,-.4f.. .4f,!l.locked){v->updateLayer(l.id,{it.copy(tailLean=v)})};ColorField("말풍선 색",l.fill){v->updateLayer(l.id,{it.copy(fill=v)})};TextButton(onClick={section=3}){Text("대사 편집")}}
+ if(layer?.kind=="bubble"){val l=layer;Choices(listOf("일반","생각","외침","사각"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};Choices(listOf("아래","위","왼쪽","오른쪽"),l.tailSide){v->updateLayer(l.id,{it.copy(tailSide=v)})};Num("꼬리 위치",l.tail,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(tail=v)})};Num("꼬리 기울기",l.tailLean,-.4f..0.4f,!l.locked){v->updateLayer(l.id,{it.copy(tailLean=v)})};ColorField("말풍선 색",l.fill){v->updateLayer(l.id,{it.copy(fill=v)})};TextButton(onClick={section=3}){Text("대사 편집")}}
  if(layer?.kind=="effect"){val l=layer;Choices(listOf("집중선","속도선","스크린톤"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};ColorField("효과 색상",l.textColor){v->updateLayer(l.id,{it.copy(textColor=v)})}}
  }
  5->{
@@ -314,6 +322,7 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  finally{exporting=false}
  }
  },modifier=Modifier.fillMaxWidth()){Text(if(exporting)"배경화면 저장 중" else "배경화면 만들기")}
+ }
  }
  if(confirmLayout>=0)AlertDialog(onDismissRequest={confirmLayout=-1},title={Text("템플릿 변경")},text={Text("현재 레이어 배치를 새 템플릿으로 교체합니다. 실행 취소가 가능합니다.")},confirmButton={TextButton(onClick={templateIndex=confirmLayout;restore(project.copy(layers=studioTemplate(confirmLayout)));confirmLayout=-1}){Text("적용")}},dismissButton={TextButton(onClick={confirmLayout=-1}){Text("취소")}})
 }
