@@ -1,5 +1,15 @@
 package com.wallpaperstudio
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as Tone
 import android.content.Context
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -60,9 +70,33 @@ private val LocalSliderTransaction=staticCompositionLocalOf{SliderTransaction({}
  var active by remember{mutableStateOf(false)}
  val latest by rememberUpdatedState(transaction)
  DisposableEffect(Unit){onDispose{if(active)latest.end()}}
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
- Text(label,fontWeight=FontWeight.Medium)
- Text(String.format(java.util.Locale.US,"%.2f",value),color=MaterialTheme.colorScheme.primary)
+ val step=if(range.endInclusive-range.start<=10f).01f else 1f
+ val reset=when(label){
+ "꼭짓점 X","꼭짓점 Y"->remember{value}
+ "확대·축소","대비","채도","배경 확대","투명도"->1f
+ "가로 크기"->.65f;"세로 크기","꼬리 위치"->.3f;"꼬리 기울기"->.05f
+ "글자 크기"->65f;"테두리"->4f;"인접 컷 간격(px)"->20f
+ "글자 가로 위치","글자 세로 위치"->.5f
+ "가로 위치","세로 위치"->if(range.start==-.5f).5f else 0f
+ else->0f
+ }
+ var edit by remember{mutableStateOf(false)}
+ val number=String.format(java.util.Locale.US,"%.2f",value)
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ Text(label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+ StudioIconAction("minus","$label 감소",enabled){onValue((value-step).coerceIn(range))}
+ TextButton(onClick={edit=true},enabled=enabled,contentPadding=PaddingValues(2.dp)){Text(number)}
+ StudioIconAction("plus","$label 증가",enabled){onValue((value+step).coerceIn(range))}
+ TextButton(onClick={onValue(reset.coerceIn(range))},enabled=enabled){Text("초기화")}
+ }
+ if(edit){
+ var raw by remember{mutableStateOf(number)}
+ val parsed=raw.replace(',','.').toFloatOrNull()?.takeIf{it.isFinite() && it in range}
+ AlertDialog(onDismissRequest={edit=false},title={Text(label)},text={Column{
+ OutlinedTextField(raw,{raw=it},singleLine=true,isError=parsed==null,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+ Text("${range.start} ~ ${range.endInclusive}")
+ if(range.start<0)TextButton(onClick={raw=if(raw.startsWith("-"))raw.drop(1) else "-"+raw}){Text("부호 변경")}
+ }},confirmButton={TextButton(enabled=parsed!=null,onClick={parsed?.let(onValue);edit=false}){Text("적용")}},dismissButton={TextButton(onClick={edit=false}){Text("취소")}})
  }
  Slider(value.coerceIn(range.start,range.endInclusive),{v->if(!active){active=true;transaction.begin()};onValue(v)},onValueChangeFinished={if(active){active=false;transaction.end()}},valueRange=range,enabled=enabled)
 }
@@ -71,8 +105,11 @@ private val LocalSliderTransaction=staticCompositionLocalOf{SliderTransaction({}
 }
 @Composable private fun ColorField(label:String,value:Int,onValue:(Int)->Unit){
  var str by remember(value){mutableStateOf(String.format("%06X",value and 0xffffff))}
- OutlinedTextField(str,{s->str=s.take(6);if(str.length==6)str.toIntOrNull(16)?.let{onValue(it or 0xff000000.toInt())}},label={Text(label+" HEX")},singleLine=true,modifier=Modifier.fillMaxWidth())
- Actions{listOf(Color.BLACK,Color.WHITE,0xffedc7d6.toInt(),0xff8ca9ce.toInt(),0xffece7df.toInt(),Color.RED).forEach{v->TextButton(onClick={onValue(v)}){Text("●",color=androidx.compose.ui.graphics.Color(v))}}}
+ Text(label,fontWeight=FontWeight.SemiBold)
+ Actions{listOf("#17181C","#FFFFFF","#FFE1EA","#B6D9FF","#D2F5DE","#FFDB96","#FF525C","#5960DF","#805839","#90949C").map{Color.parseColor(it)}.forEach{v->
+ Box(Modifier.size(44.dp).clickable{onValue(v)}.padding(4.dp).border(if(v==value)3.dp else 1.dp,if(v==value)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,RoundedCornerShape(50)).padding(3.dp).background(Tone(v),RoundedCornerShape(50)))
+ }}
+ Details("HEX 색상 코드"){OutlinedTextField(str,{s->str=s.take(6);if(str.length==6)str.toIntOrNull(16)?.let{onValue(it or 0xff000000.toInt())}},label={Text(label+" HEX")},singleLine=true,modifier=Modifier.fillMaxWidth())}
 }
 private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val dx=(x-l.cx)*1440f;val dy=(y-l.cy)*3120f;val a=-l.rotation*PI/180
@@ -83,19 +120,20 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
 @Composable fun StudioEditor(onUpdate:()->Unit){
  val context=LocalContext.current
  val storage=remember{StudioStorage(context)}
- var project by remember{mutableStateOf(StudioProject(studioTemplate(6)))}
- var selected by remember{mutableStateOf(project.layers.firstOrNull()?.id)}
+ var project by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=androidx.compose.runtime.saveable.Saver<StudioProject,String>(save={it.toJson().toString()},restore={projectFromJson(org.json.JSONObject(it))})){mutableStateOf(StudioProject(studioTemplate(6)))}
+ var selected by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(project.layers.firstOrNull()?.id)}
+ var level by remember{mutableIntStateOf(1)}
  var section by remember{mutableIntStateOf(0)}
  var dragMode by remember{mutableIntStateOf(0)}
  var vertex by remember{mutableIntStateOf(0)}
  var edgeGap by remember{mutableFloatStateOf(20f)}
  var templateIndex by remember{mutableIntStateOf(6)}
  var mergeId by remember{mutableStateOf<String?>(null)}
- var pickTarget by remember{mutableStateOf<String?>(null)}
+ var pickTarget by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf<String?>(null)}
  var name by remember{mutableStateOf("내 배경화면")}
  var filesVersion by remember{mutableIntStateOf(0)}
  var confirmLayout by remember{mutableIntStateOf(-1)}
- var showHome by remember{mutableStateOf(true)}
+ var showHome by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(true)}
  var previewZoom by remember{mutableFloatStateOf(1f)}
  var fullPreview by remember{mutableStateOf(false)}
  var guides by remember{mutableStateOf(false)}
@@ -118,12 +156,28 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  fun add(l:StudioLayer){change(project.copy(layers=project.layers+l));selected=l.id}
  fun choose(id:String?){selected=id;vertex=0}
  fun restore(p:StudioProject){change(p);choose(p.layers.firstOrNull()?.id)}
- fun moveOrder(id:String,delta:Int){val list=project.layers.toMutableList();val i=list.indexOfFirst{it.id==id};if(i<0||list[i].locked)return;val j=(i+delta).coerceIn(0,list.lastIndex);list.add(j,list.removeAt(i));change(project.copy(layers=list))}
- fun pick(uri:Uri?){if(uri==null)return;try{val key=storage.importPhoto(uri);val id=pickTarget;if(id=="background")change(project.copy(backgroundPhoto=key))else if(id!=null)updateLayer(id,{it.copy(photo=key)});else add(StudioLayer(photo=key))}catch(e:Exception){toast("사진 불러오기 실패")}}
- val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){pick(it)}
- var fillExisting by remember{mutableStateOf(false)}
+ fun moveOrder(id:String,delta:Int){change(project.reorder(id,delta))}
+ fun insert(uris:List<Uri>){
+ if(uris.isEmpty())return
+ val slots=project.emptyFrames(selected)
+ if(slots.isEmpty()){toast("빈 프레임이 없습니다. 사진 교체 또는 프레임 추가를 선택하세요");return}
+ val keys=uris.take(slots.size).map{storage.importPhoto(it)}
+ change(project.fillFrames(selected,keys));choose(slots.first().id)
+ section=1;dragMode=3
+ if(uris.size>keys.size)toast("빈 프레임 ${keys.size}개에만 넣었습니다")
+ }
+ val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+ val id=pickTarget;pickTarget=null
+ if(uri!=null)try{
+ when(id){
+ "background"->change(project.copy(backgroundPhoto=storage.importPhoto(uri)))
+ null->insert(listOf(uri))
+ else->{val key=storage.importPhoto(uri);updateLayer(id,{it.copy(photo=key)});choose(id);dragMode=3;section=1}
+ }
+ }catch(e:Exception){toast("사진 불러오기 실패")}
+ }
  val multi=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
- try{val keys=uris.map{storage.importPhoto(it)};if(keys.isNotEmpty()){val available=keys.toMutableList();val layers=if(fillExisting)project.layers.map{l->if(l.kind=="photo"&&!l.locked&&l.photo.isEmpty()&&available.isNotEmpty())l.copy(photo=available.removeAt(0))else l}else project.layers;val added=available.map{StudioLayer(photo=it)};change(project.copy(layers=layers+added));choose(added.lastOrNull()?.id?:layers.lastOrNull{it.kind=="photo"&&it.photo.isNotEmpty()}?.id)}}catch(e:Exception){toast("사진 가져오기 실패")}
+ try{insert(uris)}catch(e:Exception){toast("사진 가져오기 실패")}
  }
  val view=LocalView.current
  val onDrop by rememberUpdatedState<(DragEvent)->Boolean>({ event->
@@ -131,8 +185,8 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val permission=activity?.requestDragAndDropPermissions(event)
  try{
  val items=event.clipData
- val added=(0 until (items?.itemCount?:0)).mapNotNull{i->items?.getItemAt(i)?.uri}.filter{it.scheme=="content"}.map{StudioLayer(photo=storage.importPhoto(it))}
- if(added.isNotEmpty()){change(project.copy(layers=project.layers+added));choose(added.last().id);true}else false
+ val dropped=(0 until (items?.itemCount?:0)).mapNotNull{i->items?.getItemAt(i)?.uri}.filter{it.scheme=="content"}
+ insert(dropped);dropped.isNotEmpty()
  }catch(e:Exception){toast("드롭한 사진을 열 수 없습니다");false}finally{permission?.release()}
  })
  DisposableEffect(view){
@@ -156,7 +210,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  StudioModeCard("일반 배경화면","한 장의 사진과 글자로 심플하게","photo"){restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))));section=1;templateIndex=-1;showHome=false;previewZoom=1f;fullPreview=false}
  StudioModeCard("만화형 배경화면","15가지 만화 컷 템플릿","grid"){restore(StudioProject(studioTemplate(6)));section=0;templateIndex=6;showHome=false;previewZoom=1f;fullPreview=false}
  StudioModeCard("콜라주 배경화면","다양한 프레임을 자유롭게 조합","frame"){restore(StudioProject(studioTemplate(5)));section=2;templateIndex=5;showHome=false;previewZoom=1f;fullPreview=false}
- StudioModeCard("자유 제작","빈 화면에서 직접 구성","layers"){restore(StudioProject());section=1;templateIndex=-1;showHome=false;previewZoom=1f;fullPreview=false}
+ StudioModeCard("자유 제작","빈 화면에서 직접 구성","layers"){restore(StudioProject());section=2;templateIndex=-1;showHome=false;previewZoom=1f;fullPreview=false}
  OutlinedButton(onClick={showHome=false},modifier=Modifier.fillMaxWidth()){Text("편집 계속하기")}
  OutlinedButton(onClick={section=7;showHome=false;fullPreview=false},modifier=Modifier.fillMaxWidth()){Text("작업 불러오기")}
  TextButton(onClick=onUpdate){Text("업데이트 확인")}
@@ -167,13 +221,8 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  onBack={showHome=true},onUndo={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)},
  onRedo={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)},
  onHelp={showHelp=true},onUpdate=onUpdate,onSave={section=7;fullPreview=false})
- Row(Modifier.weight(1.55f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal=5.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
- Column(Modifier.width(48.dp).fillMaxHeight().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterVertically)){
- StudioSideTool("ratio","6:13"){showHelp=true}
- StudioSideTool("guide","가이드",guides){guides=!guides}
- StudioSideTool("photo","사진 추가",enabled=!fullPreview){val l=project.layers.firstOrNull{it.id==selected&&it.kind=="photo"&&!it.locked&&it.photo.isEmpty()};pickTarget=l?.id;picker.launch("image/*");section=1}
- StudioSideTool("layers","요소 추가"){section=4;fullPreview=false}
- }
+ val panelWeight by animateFloatAsState(listOf(.30f,.78f,1.85f)[level],label="panel")
+ Row(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),verticalAlignment=Alignment.CenterVertically){
  BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(horizontal=5.dp).clipToBounds(),contentAlignment=Alignment.Center){
  val fittedWidth=minOf(maxWidth,maxHeight*(1440f/3120f))
  val drawWidth=fittedWidth*previewZoom
@@ -181,7 +230,14 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  if(drawWidth>0.dp&&drawHeight>0.dp){
  Box(Modifier.requiredSize(drawWidth,drawHeight).border(1.dp,MaterialTheme.colorScheme.outline)){
  Image(preview,"배경화면 미리보기",Modifier.matchParentSize()
- .pointerInput(fullPreview){if(fullPreview)return@pointerInput;detectTapGestures{pos->val x=pos.x/size.width;val y=pos.y/size.height;choose(currentProject.layers.lastOrNull{!it.hidden&&pointInside(it,x,y)}?.id)}}
+ .pointerInput(fullPreview){if(fullPreview)return@pointerInput;detectTapGestures{pos->val x=pos.x/size.width;val y=pos.y/size.height;val hit=currentProject.layers.lastOrNull{!it.hidden&&pointInside(it,x,y)}
+ choose(hit?.id)
+ if(hit!=null){
+ section=when{hit.locked->6;hit.kind=="photo" && mergeId==null->1;hit.kind=="text"->3;hit.kind=="effect"||hit.kind=="bubble"->4;else->2}
+ dragMode=if(section==1)3 else 0
+ if(level==0)level=1
+ if(section==1 && hit.photo.isEmpty()){pickTarget=hit.id;picker.launch("image/*")}
+ }}}
  .pointerInput(dragMode,fullPreview){
  if(dragMode==3||fullPreview)return@pointerInput
  var active:String?=null
@@ -203,14 +259,14 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  .pointerInput(dragMode,fullPreview){
  if(dragMode!=3||fullPreview)return@pointerInput
  awaitEachGesture {
- awaitFirstDown(requireUnconsumed=false)
+ val down=awaitFirstDown(requireUnconsumed=false)
  val id=currentSelected
  val initial=currentProject.layers.firstOrNull{it.id==id&&it.kind=="photo"&&!it.locked&&!it.hidden&&it.photo.isNotEmpty()}
  var recorded=false
  do{
  val event=awaitPointerEvent()
  if(event.changes.any{it.isConsumed})break
- if(initial!=null&&event.changes.count{it.pressed&&it.previousPressed}>=2){
+ if(initial!=null && event.changes.any{it.pressed&&it.previousPressed} && (recorded || event.changes.size>=2 || (event.changes.first().position-down.position).getDistance()>viewConfiguration.touchSlop)){
  val zoom=event.calculateZoom();val rotation=event.calculateRotation();val pan=event.calculatePan()
  val pivot=event.calculateCentroid(useCurrent=false)
  if(pivot.x.isFinite()&&pivot.y.isFinite()&&zoom.isFinite()&&rotation.isFinite()&&(abs(zoom-1f)>.0001f||abs(rotation)>.001f||pan.getDistance()>.01f)){
@@ -239,26 +295,31 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  }
  }
- Column(Modifier.width(48.dp).fillMaxHeight().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterVertically)){
- StudioSideTool("fit",if(fullPreview)"편집" else "전체 보기",fullPreview){fullPreview=!fullPreview;previewZoom=1f}
- StudioSideTool("plus","확대",enabled=previewZoom<2f){previewZoom=(previewZoom+.25f).coerceAtMost(2f)}
- TextButton(onClick={previewZoom=1f},contentPadding=PaddingValues(0.dp),modifier=Modifier.fillMaxWidth().height(32.dp)){Text((previewZoom*100).toInt().toString()+"%",fontSize=11.sp)}
- StudioSideTool("minus","축소",enabled=previewZoom>.5f){previewZoom=(previewZoom-.25f).coerceAtLeast(.5f)}
- StudioSideTool("flip","좌우 반전",enabled=!fullPreview&&layer?.kind=="photo"&&layer.locked==false&&layer.photo.isNotEmpty()){layer?.let{l->updateLayer(l.id,{it.copy(mirrorPhoto=!it.mirrorPhoto)})}}
- StudioSideTool("rotate","회전",enabled=!fullPreview&&layer?.locked==false){layer?.let{l->updateLayer(l.id,{it.copy(rotation=((it.rotation+90f+180f)%360f+360f)%360f-180f)})}}
  }
- }
- Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
- Text("1440 × 3120",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
- Spacer(Modifier.weight(1f))
- val label=when(layer?.kind){"photo"->"사진 프레임";"shape"->"장식";"text"->"글자";"bubble"->"말풍선";"effect"->"만화 효과";else->"선택 없음"}
- Text(label+(if(layer?.locked==true)" · 잠금" else ""),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+ StudioIconAction("guide","가이드"){guides=!guides}
+ StudioIconAction("minus","축소",previewZoom>.5f){previewZoom-=.25f}
+ TextButton(onClick={previewZoom=1f}){Text("${(previewZoom*100).toInt()}%")}
+ StudioIconAction("plus","확대",previewZoom<2f){previewZoom+=.25f}
+ StudioIconAction("rotate","90도 회전",!fullPreview && layer?.locked==false){layer?.let{l->updateLayer(l.id,{it.copy(rotation=((it.rotation+630f)%360f)-180f)})}}
+ TextButton(onClick={fullPreview=!fullPreview;previewZoom=1f}){Text(if(fullPreview)"편집" else "전체 보기")}
  }
  if(!fullPreview){
- StudioTabs(section){section=it}
- Surface(Modifier.weight(1f).fillMaxWidth(),shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
- Column(Modifier.fillMaxSize().verticalScroll(panelScroll).padding(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
- if(section==1 && layer?.kind=="photo" && layer.photo.isNotEmpty()){
+ Row(Modifier.fillMaxWidth().height(30.dp).pointerInput(Unit){
+ var distance=0f
+ detectVerticalDragGestures(onDragStart={distance=0f},onDragEnd={if(abs(distance)>12.dp.toPx())level=(level+if(distance<0)1 else -1).coerceIn(0,2)}){c,d->c.consume();distance+=d}
+ }.clickable{level=(level+1)%3},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+ Box(Modifier.width(48.dp).height(5.dp).background(MaterialTheme.colorScheme.outline,RoundedCornerShape(50)))
+ Spacer(Modifier.width(10.dp));Text(listOf("작게","보통","크게")[level],fontSize=12.sp)
+ }
+ StudioTabs(section){section=it;dragMode=if(it==1)3 else 0;if(it!=2)mergeId=null;if(level==0)level=1}
+ Surface(Modifier.weight(panelWeight).fillMaxWidth(),shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
+ AnimatedContent(targetState=section,transitionSpec={
+ (scaleIn(tween(300),initialScale=.52f)+fadeIn(tween(280))) togetherWith
+ (scaleOut(tween(260),targetScale=.5f)+fadeOut(tween(170)))
+ },label="도구 확대 전환"){page->
+ Column(Modifier.fillMaxSize().verticalScroll(if(page==section)panelScroll else rememberScrollState()).padding(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+ if(page==1 && layer?.kind=="photo" && layer.photo.isNotEmpty()){
  val target=layer
  Button(enabled=!target.locked && !target.hidden && !fitting,onClick={
  fitting=true
@@ -275,9 +336,10 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  },modifier=Modifier.fillMaxWidth()){
  StudioGlyph("fit");Spacer(Modifier.width(8.dp));Text(if(fitting)"사진 분석 중…" else "자동 맞춤")
  }
- }else StudioPanelTitle(section)
- if(section in listOf(1,2,3,4,6))Choices(listOf("레이어 이동","사진 이동","꼭짓점 이동","사진 핀치·회전"),dragMode){dragMode=it}
- when(section){
+ }else if(page!=2)StudioPanelTitle(page)
+ if(page==1 && layer?.photo?.isNotEmpty()==true)Choices(listOf("사진 이동·확대·회전","프레임 이동"),if(dragMode==3)0 else 1){dragMode=if(it==0)3 else 0}
+ if(page==2 && layer?.shape==16)Choices(listOf("프레임 이동","꼭짓점 이동"),if(dragMode==2)1 else 0){dragMode=it*2}
+ when(page){
  0->{
  Choices(listOf("전체","클래식 컷형","사선 컷형"),templateFilter){templateFilter=it}
  Actions{templateNames.forEachIndexed{i,n->
@@ -294,7 +356,14 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Actions{TextButton(onClick={restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))))}){Text("일반 배경화면")};TextButton(onClick={add(StudioLayer())}){Text("콜라주 프레임 추가")};TextButton(onClick={restore(StudioProject())}){Text("빈 화면")}}
  }
  1->{
- Actions{Button(onClick={pickTarget=layer?.takeIf{it.kind=="photo"&&!it.locked&&it.photo.isEmpty()}?.id;picker.launch("image/*")}){Text("사진 추가")};TextButton(onClick={fillExisting=false;multi.launch("image/*")}){Text("여러 사진 추가")};TextButton(onClick={fillExisting=true;multi.launch("image/*")}){Text("빈 프레임 채우기")}}
+ val count=project.emptyFrames(selected).size
+ Actions{
+ if(count>0){
+ Button(onClick={pickTarget=null;picker.launch("image/*")}){Text("사진 넣기")}
+ TextButton(onClick={multi.launch("image/*")}){Text("여러 장 넣기 · 빈칸 $count")}
+ }else Text("빈 프레임 없음")
+ TextButton(onClick={add(StudioLayer());section=2;dragMode=0}){Text("프레임 추가")}
+ }
  if(layer?.kind=="photo"){
  val l=layer
  Actions{TextButton(enabled=!l.locked,onClick={pickTarget=l.id;picker.launch("image/*")}){Text("사진 교체")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photo="")})}){Text("사진 삭제")}}
@@ -303,15 +372,17 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Num("세로 위치",l.py,-2f..2f,!l.locked){v->updateLayer(l.id,{it.copy(py=v)})}
  Num("사진 회전",l.photoRotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(photoRotation=v)})}
  FilterChip(selected=l.mirrorPhoto,onClick={updateLayer(l.id,{it.copy(mirrorPhoto=!it.mirrorPhoto)})},enabled=!l.locked,label={Text("좌우 반전")})
+ Details("밝기 · 대비 · 채도"){
  Num("밝기",l.brightness,-128f..128f,!l.locked){v->updateLayer(l.id,{it.copy(brightness=v)})}
  Num("대비",l.contrast,0f..3f,!l.locked){v->updateLayer(l.id,{it.copy(contrast=v)})}
  Num("채도",l.saturation,0f..2f,!l.locked){v->updateLayer(l.id,{it.copy(saturation=v)})}
+ }
  Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(saturation=0f)})}){Text("흑백 변환")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photoBounds=emptyList(),zoom=1f,px=0f,py=0f,photoRotation=0f,mirrorPhoto=false)})}){Text("사진을 프레임에 맞추기")}}
  }
  }
  2->{
  TextButton(onClick={add(StudioLayer())}){Text("프레임 추가")}
- Text("전체 프레임 조절 (잠금 제외)")
+ Details("전체 프레임 · 컷 간격"){
  fun group(dx:Float=0f,dy:Float=0f,scale:Float=1f,angle:Float=0f,gap:Float=1f){
  val a=angle*PI/180
  change(project.copy(layers=project.layers.map{l->
@@ -324,6 +395,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Actions{TextButton(onClick={group(scale=1.05f)}){Text("묶음 확대")};TextButton(onClick={group(scale=.95f)}){Text("묶음 축소")};TextButton(onClick={group(angle=5f)}){Text("묶음 회전 +")};TextButton(onClick={group(angle=-5f)}){Text("묶음 회전 −")}}
  Actions{TextButton(onClick={group(gap=.96f)}){Text("컷 간격 늘리기")};TextButton(onClick={group(gap=1.04f)}){Text("컷 간격 줄이기")}}
  
+ }
  if(layer!=null){
  val l=layer
  if(l.kind=="photo"||l.kind=="shape"){
@@ -334,6 +406,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  FilterChip(l.shape==v,{updateLayer(l.id,{it.copy(shape=v,vertices=if(v==16)layerPolygon(it)else emptyList(),extraContours=if(v==16&&it.shape==16)it.extraContours else emptyList(),photoBounds=emptyList(),w=if(v==1||v==3)(it.h*3120f/1440f).coerceAtMost(2f) else it.w)})},{Text(n,maxLines=2)})
  }
  }}
+ Details("꼭짓점 · 분할 · 병합"){
  if(l.shape==16&&l.vertices.isNotEmpty()){
  if(l.extraContours.isNotEmpty()){
  Text("복합 프레임: 경계를 선택하여 꼭짓점을 편집하세요")
@@ -364,14 +437,19 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  if(merged!=null){change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null}else toast("병합할 수 없는 모양")
  }}){Text("두 컷 병합 (선택 사진 유지)")}}
  }
+ }
+ Details("크기 · 위치 · 회전"){
  Num("가로 크기",l.w,.02f..2f,!l.locked){v->updateLayer(l.id,{if(it.kind in listOf("photo","shape")&&it.shape in listOf(1,3))it.copy(w=v,h=v*1440f/3120f)else it.copy(w=v)})}
  Num("세로 크기",l.h,.02f..2f,!l.locked){v->updateLayer(l.id,{if(it.kind in listOf("photo","shape")&&it.shape in listOf(1,3)){val w=(v*3120f/1440f).coerceAtMost(2f);it.copy(w=w,h=w*1440f/3120f)}else it.copy(h=v)})}
  Num("가로 위치",l.cx,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cx=v)})}
  Num("세로 위치",l.cy,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cy=v)})}
  Num("회전",l.rotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(rotation=v)})}
+ }
+ Details("테두리 · 채우기"){
  Num("테두리",l.border,0f..50f,!l.locked){v->updateLayer(l.id,{it.copy(border=v)})}
  ColorField("테두리",l.borderColor){v->updateLayer(l.id,{it.copy(borderColor=v)})}
  ColorField("프레임 내부",l.fill){v->updateLayer(l.id,{it.copy(fill=v)})}
+ }
  }
  }
  3->{
@@ -380,25 +458,35 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val l=layer
  OutlinedTextField(l.text,{v->updateLayer(l.id,{it.copy(text=v)})},label={Text("내용")},enabled=!l.locked,modifier=Modifier.fillMaxWidth())
  val fonts=listOf("sans-serif","serif","monospace","sans-serif-condensed","casual","cursive")
- Choices(fonts,fonts.indexOf(l.font)){v->updateLayer(l.id,{it.copy(font=fonts[v])})}
+ Actions{fonts.forEachIndexed{i,f->
+ FilterChip(l.font==f,{updateLayer(l.id,{it.copy(font=f)})},{Text("Aa "+listOf("고딕","명조","고정폭","좁게","캐주얼","필기")[i],fontFamily=FontFamily(android.graphics.Typeface.create(f,0)))},modifier=Modifier.padding(end=5.dp))
+ }}
  Num("글자 크기",l.fontSize,10f..240f,!l.locked){v->updateLayer(l.id,{it.copy(fontSize=v)})}
+ Details("자간 · 외곽선 · 그림자"){
  Num("자간",l.spacing,-10f..50f,!l.locked){v->updateLayer(l.id,{it.copy(spacing=v)})}
  Num("외곽선",l.outline,0f..15f,!l.locked){v->updateLayer(l.id,{it.copy(outline=v)})}
  Num("그림자",l.shadow,0f..30f,!l.locked){v->updateLayer(l.id,{it.copy(shadow=v)})}
+ }
  Actions{FilterChip(l.bold,{updateLayer(l.id,{it.copy(bold=!it.bold)})},{Text("굵게")});FilterChip(l.italic,{updateLayer(l.id,{it.copy(italic=!it.italic)})},{Text("기울임")});FilterChip(l.vertical,{updateLayer(l.id,{it.copy(vertical=!it.vertical)})},{Text("세로쓰기")})}
  ColorField("글자색",l.textColor){v->updateLayer(l.id,{it.copy(textColor=v)})}
  ColorField("외곽선색",l.borderColor){v->updateLayer(l.id,{it.copy(borderColor=v)})}
+ Details("글자 배치"){
  Num("글자 가로 위치",l.cx,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cx=v)})}
  Num("글자 세로 위치",l.cy,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cy=v)})}
  Num("글자 회전",l.rotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(rotation=v)})}
  }
  }
+ }
  4->{
- Actions{TextButton(onClick={add(StudioLayer(kind="bubble",w=.55f,h=.16f,text="대사"))}){Text("말풍선")};TextButton(onClick={add(StudioLayer(kind="effect",w=.95f,h=.8f,border=5f))}){Text("만화 효과")};TextButton(onClick={add(StudioLayer(kind="text",text="!!",fontSize=130f,bold=true,w=.3f,h=.15f))}){Text("효과음")};TextButton(onClick={add(StudioLayer(kind="shape",shape=6,w=.2f,h=.1f))}){Text("장식")}}
+ Actions{TextButton(onClick={add(StudioLayer(kind="bubble",w=.55f,h=.16f,text="대사"))}){StudioGlyph("bubble");Text(" 말풍선")};TextButton(onClick={add(StudioLayer(kind="effect",w=.95f,h=.8f,border=5f))}){StudioGlyph("burst");Text(" 만화 효과")};TextButton(onClick={add(StudioLayer(kind="text",text="!!",fontSize=130f,bold=true,w=.3f,h=.15f))}){StudioGlyph("text");Text(" 효과음")};TextButton(onClick={add(StudioLayer(kind="shape",shape=6,w=.2f,h=.1f))}){StudioGlyph("frame");Text(" 장식")}}
  if(layer?.kind=="bubble"){val l=layer;Choices(listOf("일반","생각","외침","사각"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};Choices(listOf("아래","위","왼쪽","오른쪽"),l.tailSide){v->updateLayer(l.id,{it.copy(tailSide=v)})};Num("꼬리 위치",l.tail,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(tail=v)})};Num("꼬리 기울기",l.tailLean,-.4f..0.4f,!l.locked){v->updateLayer(l.id,{it.copy(tailLean=v)})};ColorField("말풍선 색",l.fill){v->updateLayer(l.id,{it.copy(fill=v)})};TextButton(onClick={section=3}){Text("대사 편집")}}
  if(layer?.kind=="effect"){val l=layer;Choices(listOf("집중선","속도선","스크린톤"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};ColorField("효과 색상",l.textColor){v->updateLayer(l.id,{it.copy(textColor=v)})}}
  }
  5->{
+ Actions{listOf("#FFD8E8" to "#B4CFFF","#FFF1C9" to "#FF927A","#B7F4E2" to "#6993E7","#263052" to "#0A0917").forEach{pair->
+ val a=Color.parseColor(pair.first);val b=Color.parseColor(pair.second)
+ Box(Modifier.padding(4.dp).size(68.dp,48.dp).clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Tone(a),Tone(b)))).clickable{change(project.copy(bg=a,bg2=b,gradient=true))})
+ }}
  ColorField("배경색",project.bg){change(project.copy(bg=it))}
  FilterChip(project.gradient,{change(project.copy(gradient=!project.gradient))},{Text("그라데이션")})
  if(project.gradient)ColorField("두 번째 색",project.bg2){change(project.copy(bg2=it))}
@@ -411,7 +499,10 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  }
  6->{
- project.layers.asReversed().forEachIndexed{i,l->Actions{FilterChip(l.id==selected,{choose(l.id)},{Text((project.layers.size-i).toString()+" "+l.kind)});TextButton(onClick={updateLayer(l.id,{it.copy(locked=!it.locked)},true)}){Text(if(l.locked)"잠금 해제" else "잠금")};TextButton(onClick={updateLayer(l.id,{it.copy(hidden=!it.hidden)},true)}){Text(if(l.hidden)"표시" else "숨김")}}}
+ Text("☰를 위아래로 끌어 순서를 바꾸세요",style=MaterialTheme.typography.bodySmall)
+ project.layers.asReversed().forEach{l->key(l.id){
+ LayerLine(l,storage,l.id==selected,{choose(l.id)},{moveOrder(l.id,it)},{updateLayer(l.id,{it.copy(locked=!it.locked)},true)},{updateLayer(l.id,{it.copy(hidden=!it.hidden)},true)})
+ }}
  if(layer!=null){val l=layer;Actions{TextButton(onClick={moveOrder(l.id,1)}){Text("앞으로")};TextButton(onClick={moveOrder(l.id,-1)}){Text("뒤로")};TextButton(onClick={add(l.copy(id=UUID.randomUUID().toString(),locked=false,cx=l.cx+.02f,cy=l.cy+.02f))}){Text("복제")};TextButton(enabled=!l.locked,onClick={change(project.copy(layers=project.layers.filter{it.id!=l.id}));choose(project.layers.lastOrNull()?.id)}){Text("삭제")}}
  Num("투명도",l.opacity,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(opacity=v)})}
  }
@@ -420,10 +511,19 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  OutlinedTextField(name,{name=it},label={Text("작업 또는 템플릿 이름")},singleLine=true)
  Actions{TextButton(onClick={try{storage.save(name,project);filesVersion++;toast("작업 저장")}catch(e:Exception){toast("저장 실패")}}){Text("작업 저장")};TextButton(onClick={try{storage.save(name,project,true);filesVersion++;toast("템플릿 저장")}catch(e:Exception){toast("저장 실패")}}){Text("템플릿 저장")}}
  val names=remember(filesVersion){storage.names()};val templates=remember(filesVersion){storage.names(true)}
- Text("저장된 작업")
- Actions{names.forEach{n->TextButton(onClick={try{restore(storage.load(n));name=n}catch(e:Exception){toast("불러오기 실패")}}){Text(n)}}}
- Text("사용자 템플릿")
- Actions{templates.forEach{n->TextButton(onClick={try{restore(storage.load(n,true));name=n}catch(e:Exception){toast("불러오기 실패")}}){Text(n)}}}
+ listOf(false,true).forEach{template->
+ val entries=if(template)templates else names
+ Text((if(template)"사용자 템플릿" else "저장된 작업")+" · "+entries.size)
+ androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth()){
+ items(entries.size,key={entries[it]}){index->
+ val n=entries[index]
+ SavedCard(n,template,filesVersion,storage,{
+ try{restore(storage.load(n,template));name=n;section=if(template)1 else 6;dragMode=if(template)3 else 0}catch(e:Exception){toast("불러오기 실패")}
+ },{if(storage.remove(n,template))filesVersion++ else toast("삭제 실패")})
+ }
+ }
+ }
+ }
  }
  }
  }
@@ -443,7 +543,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  }
  }
- if(showHelp)AlertDialog(onDismissRequest={showHelp=false},title={Text("편집 도움말")},text={Text("갤럭시 S24+ 배경화면 비율은 6:13 (1440 × 3120px)입니다.\n\n가이드와 미리보기 확대는 출력 사진에 포함되지 않습니다.\n\n사진 탭의 자동 맞춤은 얼굴과 윤곽을 분석하고 사진 회전을 초기화합니다. 실행 취소로 되돌릴 수 있습니다.\n\n하단에서 사진·프레임·글자 등을 선택하고 이동 모드를 바꿔 편집하세요. 두 손가락으로 사진을 확대·회전하려면 사진 핀치·회전 모드를 선택하세요.")},confirmButton={TextButton(onClick={showHelp=false}){Text("확인")}})
+ if(showHelp)AlertDialog(onDismissRequest={showHelp=false},title={Text("편집 도움말")},text={Text("갤럭시 S24+ 배경화면 비율은 6:13 (1440 × 3120px)입니다.\n\n가이드와 미리보기 확대는 출력 사진에 포함되지 않습니다.\n\n사진 탭의 자동 맞춤은 얼굴과 윤곽을 분석하고 사진 회전을 초기화합니다. 실행 취소로 되돌릴 수 있습니다.\n\n빈 프레임을 누르면 사진을 넣을 수 있습니다. 사진을 한 손가락으로 이동하고 두 손가락으로 확대·회전하세요. 하단 손잡이를 밀면 도구 높이를 바꿀 수 있습니다.")},confirmButton={TextButton(onClick={showHelp=false}){Text("확인")}})
  if(confirmLayout>=0)AlertDialog(onDismissRequest={confirmLayout=-1},title={Text("템플릿 변경")},text={Text("현재 레이어 배치를 새 템플릿으로 교체합니다. 실행 취소가 가능합니다.")},confirmButton={TextButton(onClick={templateIndex=confirmLayout;restore(project.copy(layers=studioTemplate(confirmLayout)));confirmLayout=-1}){Text("적용")}},dismissButton={TextButton(onClick={confirmLayout=-1}){Text("취소")}})
 }
 private fun saveWallpaper(context:Context,project:StudioProject,storage:StudioStorage){

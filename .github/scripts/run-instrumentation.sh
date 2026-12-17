@@ -22,6 +22,6 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|Process 
   exit 1
 fi
 count="$(sed -nE 's/^OK \(([0-9]+) tests?\)[[:space:]]*$/\1/p' instrumentation-results/results.txt)"
-[[ "$count" =~ ^[0-9]+$ ]] && (( count >= 8 )) || { echo "Expected at least eight successful tests"; exit 1; }
+[[ "$count" =~ ^[0-9]+$ ]] && (( count >= 12 )) || { echo "Expected at least twelve successful tests"; exit 1; }
 echo "Verified $count instrumentation tests."
 

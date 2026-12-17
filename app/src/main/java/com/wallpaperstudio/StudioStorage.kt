@@ -60,5 +60,7 @@ class StudioStorage(private val context:Context){
  temp.writeText(data.toJson().toString());check(temp.renameTo(target))
  }
  fun load(name:String,template:Boolean=false):StudioProject=projectFromJson(JSONObject(file(name,template).readText()))
+ fun remove(name:String,template:Boolean)=file(name,template).delete()
  fun names(template:Boolean=false)=File(root,if(template)"templates" else "projects").listFiles()?.filter{it.extension=="json"}?.map{it.nameWithoutExtension}?.sorted()?:emptyList()
 }
+

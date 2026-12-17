@@ -52,6 +52,7 @@ val studioTabDescriptions=listOf("만화 컷과 콜라주 배치를 골라 보�
  fun rect(x:Float,y:Float,w:Float,h:Float){drawRect(color,p(x,y),Size(w*u,h*u),style=Stroke(width))}
  fun circle(x:Float,y:Float,r:Float){drawCircle(color,r*u,p(x,y),style=Stroke(width))}
  when(name){
+ "bubble"->poly(3f,4f,21f,4f,21f,16f,13f,16f,7f,21f,7f,16f,3f,16f,3f,4f)
  "grid"->{for(x in listOf(3f,13f))for(y in listOf(3f,13f))rect(x,y,8f,8f)}
  "photo"->{rect(3f,4f,18f,16f);circle(8f,9f,1.6f);poly(4f,18f,10f,12f,14f,16f,17f,13f,20f,17f)}
  "frame"->{rect(4f,4f,16f,16f);for(i in listOf(4f,20f))for(j in listOf(4f,20f))drawCircle(color,1.5f*u,p(i,j))}

@@ -1,4 +1,5 @@
 package com.wallpaperstudio
+import androidx.compose.ui.test.*
 
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -109,5 +110,43 @@ class StudioInstrumentedTest {
    val portrait=fitFocus(layer,200,400,RectF(.4f,.1f,.6f,.2f),true)
    assertTrue(portrait.py>0f && portrait.zoom>1f)
    image.recycle()
+ }
+}
+
+@RunWith(AndroidJUnit4::class)
+class PlacementTest {
+ @Test fun selectedFirstWithoutChangingGeometry(){
+   val frames=studioTemplate(6)
+   val result=StudioProject(frames).fillFrames(frames.last().id,listOf("first","second"))
+   assertEquals(frames,result.layers.map{it.copy(photo="")})
+   assertEquals("first",result.layers.last().photo)
+   assertEquals("second",result.layers.first().photo)
+ }
+ @Test fun ignoreOverflowHiddenLockedAndNonPhotos(){
+   val p=StudioProject(listOf(StudioLayer(locked=true),StudioLayer(hidden=true),StudioLayer(kind="text"),StudioLayer(photo="keep"),StudioLayer()))
+   val after=p.fillFrames(null,listOf("one","two"))
+   assertEquals(p.layers.take(4),after.layers.take(4))
+   assertEquals(5,after.layers.size)
+   assertEquals("one",after.layers.last().photo)
+   assertEquals(after,after.fillFrames(null,listOf("overflow")))
+   assertEquals(StudioProject(),StudioProject().fillFrames(null,listOf("extra")))
+ }
+ @Test fun dragOrderAndLockedLayer(){
+   val p=StudioProject(listOf(StudioLayer(),StudioLayer(locked=true),StudioLayer()))
+   assertEquals(p,p.reorder(p.layers[1].id,1))
+   assertEquals(p.layers.first(),p.reorder(p.layers.first().id,10).layers.last())
+ }
+}
+
+@RunWith(AndroidJUnit4::class)
+class EditorNavigationTest {
+ @get:org.junit.Rule val ui=androidx.compose.ui.test.junit4.createAndroidComposeRule<MainActivity>()
+ @Test fun openAllTools(){
+    ui.onNodeWithText("만화형 배경화면").performClick()
+    for(title in listOf("사진","프레임","글자","만화","배경","레이어","저장","템플릿")){
+       ui.onNodeWithContentDescription(title).performScrollTo().performClick()
+       ui.waitForIdle()
+    }
+    ui.onNodeWithText("배경화면 만들기").assertExists()
  }
 }
