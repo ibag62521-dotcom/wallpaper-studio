@@ -14,7 +14,7 @@ data class StudioLayer(
  val opacity:Float=1f,val hidden:Boolean=false,val locked:Boolean=false,
  val text:String="이름",val font:String="sans-serif",val fontSize:Float=65f,val textColor:Int=Color.BLACK,
  val spacing:Float=0f,val bold:Boolean=false,val italic:Boolean=false,val outline:Float=0f,val shadow:Float=0f,
- val vertical:Boolean=false,val tail:Float=.3f
+ val vertical:Boolean=false,val tail:Float=.3f,val tailSide:Int=0,val tailLean:Float=.05f
 )
 data class StudioProject(val layers:List<StudioLayer> = emptyList(),val bg:Int=0xffeeecec.toInt(),val bg2:Int=Color.WHITE,val gradient:Boolean=false,val backgroundPhoto:String="",val bgZoom:Float=1f,val bgX:Float=0f,val bgY:Float=0f,val bgRotation:Float=0f)
 
@@ -76,6 +76,8 @@ put("outline",outline)
 put("shadow",shadow)
 put("vertical",vertical)
 put("tail",tail)
+put("tailSide",tailSide)
+put("tailLean",tailLean)
  put("vertices",JSONArray().apply { vertices.forEach{put(JSONArray().put(it.first).put(it.second))} })
 }
 fun layerFromJson(j:JSONObject):StudioLayer = StudioLayer(
@@ -111,7 +113,9 @@ italic=j.optBoolean("italic",StudioLayer().italic),
 outline=j.optDouble("outline",StudioLayer().outline.toDouble()).toFloat(),
 shadow=j.optDouble("shadow",StudioLayer().shadow.toDouble()).toFloat(),
 vertical=j.optBoolean("vertical",StudioLayer().vertical),
-tail=j.optDouble("tail",StudioLayer().tail.toDouble()).toFloat(),
+tail=j.optDouble("tail",.3).toFloat(),
+tailSide=j.optInt("tailSide",0).coerceIn(0,3),
+tailLean=j.optDouble("tailLean",.05).toFloat(),
 vertices=j.optJSONArray("vertices")?.let{a->(0 until a.length()).map{a.getJSONArray(it).let{p->p.getDouble(0).toFloat() to p.getDouble(1).toFloat()}}}?:emptyList())
 fun StudioProject.toJson():JSONObject=JSONObject().put("bg",bg).put("bg2",bg2).put("gradient",gradient).put("backgroundPhoto",backgroundPhoto).put("bgZoom",bgZoom).put("bgX",bgX).put("bgY",bgY).put("bgRotation",bgRotation).put("layers",JSONArray().apply{layers.forEach{put(it.toJson())}})
 fun projectFromJson(j:JSONObject):StudioProject=StudioProject(j.getJSONArray("layers").let{a->(0 until a.length()).map{layerFromJson(a.getJSONObject(it))}},j.optInt("bg",0xffeeecec.toInt()),j.optInt("bg2",Color.WHITE),j.optBoolean("gradient"),j.optString("backgroundPhoto"),j.optDouble("bgZoom",1.0).toFloat(),j.optDouble("bgX",0.0).toFloat(),j.optDouble("bgY",0.0).toFloat(),j.optDouble("bgRotation",0.0).toFloat())
