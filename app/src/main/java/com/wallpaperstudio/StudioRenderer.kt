@@ -38,9 +38,9 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
  c.drawColor(project.bg)
  if(project.gradient){p.shader=LinearGradient(0f,0f,1440f,3120f,project.bg,project.bg2,Shader.TileMode.CLAMP);c.drawRect(0f,0f,1440f,3120f,p);p.shader=null}
- fun image(img:Bitmap,rect:RectF,zoom:Float=1f,x:Float=0f,y:Float=0f,rotation:Float=0f){
+ fun image(img:Bitmap,rect:RectF,zoom:Float=1f,x:Float=0f,y:Float=0f,rotation:Float=0f,mirror:Boolean=false){
  val scale=max(rect.width()/img.width,rect.height()/img.height)*zoom
- c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);p.alpha=255;c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
+ c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(if(mirror)-scale else scale,scale);p.alpha=255;c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
  }
  fun load(key:String,rect:RectF,zoom:Float)=if(exportPhoto!=null)exportPhoto(key,rect.width(),rect.height(),zoom) else photo(key)
  if(project.backgroundPhoto.isNotEmpty())load(project.backgroundPhoto,RectF(0f,0f,1440f,3120f),project.bgZoom)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
@@ -61,7 +61,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val matrix=ColorMatrix().apply{setSaturation(l.saturation)}
  val k=l.contrast;val t=(1-k)*128+l.brightness
  matrix.postConcat(ColorMatrix(floatArrayOf(k,0f,0f,0f,t,0f,k,0f,0f,t,0f,0f,k,0f,t,0f,0f,0f,1f,0f)))
- p.colorFilter=ColorMatrixColorFilter(matrix);image(img,inner,l.zoom,l.px*w,l.py*h,l.photoRotation);p.colorFilter=null;c.restore()
+ p.colorFilter=ColorMatrixColorFilter(matrix);image(img,inner,l.zoom,l.px*w,l.py*h,l.photoRotation,l.mirrorPhoto);p.colorFilter=null;c.restore()
  }finally{if(releasePhotos)img.recycle()}
  }
  if(l.shape==14){p.color=l.borderColor;for(i in 0..7){val x=rect.left+w*(i+.3f)/8;c.drawRect(x,rect.top+h*.04f,x+w*.07f,rect.top+h*.1f,p);c.drawRect(x,rect.bottom-h*.1f,x+w*.07f,rect.bottom-h*.04f,p)}}
