@@ -55,7 +55,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val p=studioPath(l,l.w*1440f,l.h*3120f);val region=Region();region.setPath(p,Region(-10000,-10000,10000,10000));return region.contains(xx.toInt(),yy.toInt())
 }
 private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
- val pts=if(l.shape==16&&l.vertices.size>=3)l.vertices else listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
+ val pts=layerPolygon(l)
  fun cut(low:Boolean):List<Pair<Float,Float>>{
  val result=mutableListOf<Pair<Float,Float>>()
  fun axis(p:Pair<Float,Float>)=when(direction){0->p.first;1->p.second;else->(p.first+p.second)/2}
@@ -74,12 +74,14 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  var section by remember{mutableIntStateOf(0)}
  var dragMode by remember{mutableIntStateOf(0)}
  var vertex by remember{mutableIntStateOf(0)}
+ var edgeGap by remember{mutableFloatStateOf(20f)}
  var templateIndex by remember{mutableIntStateOf(6)}
  var mergeId by remember{mutableStateOf<String?>(null)}
  var pickTarget by remember{mutableStateOf<String?>(null)}
  var name by remember{mutableStateOf("내 배경화면")}
  var filesVersion by remember{mutableIntStateOf(0)}
  var confirmLayout by remember{mutableIntStateOf(-1)}
+ var showHome by remember{mutableStateOf(true)}
  val undo=remember{mutableStateListOf<StudioProject>()};val redo=remember{mutableStateListOf<StudioProject>()}
  fun toast(s:String){Toast.makeText(context,s,Toast.LENGTH_SHORT).show()}
  fun snapshot(){undo.add(project);if(undo.size>60)undo.removeAt(0);redo.clear()}
@@ -117,9 +119,20 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  val currentSelected by rememberUpdatedState(selected)
  val currentMode by rememberUpdatedState(dragMode)
  val currentVertex by rememberUpdatedState(vertex)
- Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)){
+ if(showHome){
+ Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+ Text("Wallpaper Studio",style=MaterialTheme.typography.headlineLarge)
+ Text("제작 모드를 선택하세요")
+ Button(onClick={restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))));showHome=false},modifier=Modifier.fillMaxWidth()){Text("일반 배경화면")}
+ Button(onClick={restore(StudioProject(studioTemplate(6)));section=0;showHome=false},modifier=Modifier.fillMaxWidth()){Text("만화형 배경화면")}
+ Button(onClick={restore(StudioProject(studioTemplate(5)));section=2;showHome=false},modifier=Modifier.fillMaxWidth()){Text("콜라주 배경화면")}
+ Button(onClick={restore(StudioProject());showHome=false},modifier=Modifier.fillMaxWidth()){Text("자유 제작")}
+ OutlinedButton(onClick={section=7;showHome=false},modifier=Modifier.fillMaxWidth()){Text("작업 불러오기")}
+ TextButton(onClick=onUpdate){Text("업데이트 확인")}
+ }
+ }else Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)){
  Text("Wallpaper Studio",style=MaterialTheme.typography.headlineSmall)
- Actions{TextButton(onClick=onUpdate){Text("업데이트 확인")};TextButton(enabled=undo.isNotEmpty(),onClick={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("실행 취소")};TextButton(enabled=redo.isNotEmpty(),onClick={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("다시 실행")}}
+ Actions{TextButton(onClick={showHome=true}){Text("홈")};TextButton(onClick=onUpdate){Text("업데이트 확인")};TextButton(enabled=undo.isNotEmpty(),onClick={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("실행 취소")};TextButton(enabled=redo.isNotEmpty(),onClick={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("다시 실행")}}
  Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
  Image(preview,"배경화면 미리보기",Modifier.height(350.dp).aspectRatio(1440f/3120f)
  .pointerInput(Unit){detectTapGestures{pos->val x=pos.x/size.width;val y=pos.y/size.height;choose(currentProject.layers.lastOrNull{!it.hidden&&pointInside(it,x,y)}?.id)}}
@@ -128,14 +141,14 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  var active:String?=null
  detectDragGestures(onDragStart={
  val l=currentProject.layers.firstOrNull{it.id==currentSelected&&!it.locked&&!it.hidden}
- active=l?.id;if(l!=null)snapshot()
+ active=l?.id;if(l!=null){if(currentMode==2&&l.shape==16)vertex=nearestVertex(l,it.x/size.width*1440f,it.y/size.height*3120f);snapshot()}
  },onDragEnd={active=null},onDragCancel={active=null}){changeEvent,amount->
  val id=active
  if(id!=null){changeEvent.consume();val dx=amount.x/size.width;val dy=amount.y/size.height
  updateLayer(id,{l->val a=-l.rotation*PI/180;val xx=(dx*1440*cos(a)-dy*3120*sin(a)).toFloat()/1440;val yy=(dx*1440*sin(a)+dy*3120*cos(a)).toFloat()/3120
  when(currentMode){
  1->l.copy(px=(l.px+xx/l.w).coerceIn(-2f,2f),py=(l.py+yy/l.h).coerceIn(-2f,2f))
- 2->if(l.shape==16&&currentVertex in l.vertices.indices)l.copy(vertices=l.vertices.mapIndexed{i,p->if(i==currentVertex)(p.first+xx/l.w).coerceIn(-1f,2f) to (p.second+yy/l.h).coerceIn(-1f,2f) else p})else l
+ 2->if(l.shape==16&&vertex in l.vertices.indices)l.copy(vertices=l.vertices.mapIndexed{i,p->if(i==vertex)(p.first+xx/l.w).coerceIn(-1f,2f) to (p.second+yy/l.h).coerceIn(-1f,2f) else p})else l
  else->l.copy(cx=(l.cx+dx).coerceIn(-.5f,1.5f),cy=(l.cy+dy).coerceIn(-.5f,1.5f))
  }},record=false)
  }
@@ -155,7 +168,13 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  when(section){
  0->{
  Text("일반 만화형 6종 / 사선 만화형 9종")
- Choices(templateNames,templateIndex){confirmLayout=it}
+ Actions{templateNames.forEachIndexed{i,n->
+ val thumb=remember(i){renderStudio(StudioProject(studioTemplate(i)),108,234,{null}).asImageBitmap()}
+ Column(Modifier.width(100.dp).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ Image(thumb,n,Modifier.height(130.dp).aspectRatio(1440f/3120f))
+ FilterChip(templateIndex==i,{confirmLayout=i},{Text(n,maxLines=2)})
+ }
+ }}
  Actions{TextButton(onClick={restore(StudioProject(listOf(StudioLayer(w=.95f,h=.85f))))}){Text("일반 배경화면")};TextButton(onClick={add(StudioLayer())}){Text("콜라주 프레임 추가")};TextButton(onClick={restore(StudioProject())}){Text("빈 화면")}}
  }
  1->{
@@ -191,7 +210,13 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  if(layer!=null){
  val l=layer
  if(l.kind=="photo"||l.kind=="shape"){
- Choices(shapeNames,l.shape){v->updateLayer(l.id,{it.copy(shape=v,vertices=if(v==16&&it.vertices.isEmpty())listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)else it.vertices,w=if(v==1||v==3)it.h*3120f/1440f else it.w)})}
+ Actions{shapeNames.forEachIndexed{v,n->
+ val thumb=remember(v){renderStudio(StudioProject(listOf(StudioLayer(shape=v,w=.68f,h=.34f))),96,208,{null}).asImageBitmap()}
+ Column(Modifier.width(92.dp).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ Image(thumb,n,Modifier.height(78.dp).aspectRatio(1440f/3120f))
+ FilterChip(l.shape==v,{updateLayer(l.id,{it.copy(shape=v,vertices=if(v==16&&it.vertices.isEmpty())listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)else it.vertices,w=if(v==1||v==3)(it.h*3120f/1440f).coerceAtMost(2f) else it.w)})},{Text(n,maxLines=2)})
+ }
+ }}
  if(l.shape==16&&l.vertices.isNotEmpty()){
  val vi=vertex.coerceIn(l.vertices.indices)
  Choices(l.vertices.indices.map{"점 "+(it+1)},vi){vertex=it;dragMode=2}
@@ -199,13 +224,18 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Num("꼭짓점 Y",l.vertices[vi].second,-1f..2f,!l.locked){v->updateLayer(l.id,{it.copy(vertices=it.vertices.mapIndexed{i,p->if(i==vi)p.first to v else p})})}
  Actions{TextButton(onClick={updateLayer(l.id,{val a=it.vertices[vi];val b=it.vertices[(vi+1)%it.vertices.size];it.copy(vertices=it.vertices.toMutableList().apply{add(vi+1,(a.first+b.first)/2 to (a.second+b.second)/2)})})}){Text("점 추가")};TextButton(enabled=l.vertices.size>3,onClick={updateLayer(l.id,{it.copy(vertices=it.vertices.filterIndexed{i,_->i!=vi})});vertex=0}){Text("점 삭제")}}
  }
+ if(l.shape==16&&l.vertices.size>=3){
+ Text("선택한 점부터 다음 점까지의 경계선")
+ Num("인접 컷 간격(px)",edgeGap,0f..120f){edgeGap=it}
+ Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,0f,3f)})}){Text("각도 +3°")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,0f,-3f)})}){Text("각도 −3°")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,10f,0f)})}){Text("경계 +10")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,-10f,0f)})}){Text("경계 −10")}}
+ TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{alignEdge(it,vertex,project.layers,edgeGap)})}){Text("인접 경계 자동 정렬")}
+ }
  Actions{listOf(0,1,2).forEach{direction->TextButton(enabled=!l.locked,onClick={val parts=splitLayer(l,direction);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(listOf("좌우 분할","상하 분할","사선 분할")[direction])}}}
  TextButton(onClick={mergeId=l.id;toast("병합할 다른 프레임을 선택하세요")}){Text("병합 대상 지정")}
  if(mergeId!=null&&mergeId!=l.id){TextButton(onClick={
  val other=project.layers.firstOrNull{it.id==mergeId}
  if(other!=null&&!other.locked&&!l.locked&&(other.kind=="photo"||other.kind=="shape")){
- val left=min(l.cx-l.w/2,other.cx-other.w/2);val right=max(l.cx+l.w/2,other.cx+other.w/2);val top=min(l.cy-l.h/2,other.cy-other.h/2);val bottom=max(l.cy+l.h/2,other.cy+other.h/2)
- val merged=l.copy(shape=0,rotation=0f,cx=(left+right)/2,cy=(top+bottom)/2,w=right-left,h=bottom-top,vertices=emptyList())
+ val merged=mergePanels(l,other)
  change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null
  }}){Text("두 컷 병합 (선택 사진 유지)")}}
  }
