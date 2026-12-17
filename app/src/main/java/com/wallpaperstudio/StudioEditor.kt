@@ -39,14 +39,15 @@ import kotlinx.coroutines.withContext
 @Composable private fun Actions(content:@Composable RowScope.()->Unit){
  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,content=content)
 }
-private val LocalSliderTransaction=staticCompositionLocalOf<Pair<()->Unit,()->Unit>>{{} to {}}
+private data class SliderTransaction(val begin:()->Unit,val end:()->Unit)
+private val LocalSliderTransaction=staticCompositionLocalOf{SliderTransaction({}, {})}
 @Composable private fun Num(label:String,value:Float,range:ClosedFloatingPointRange<Float>,enabled:Boolean=true,onValue:(Float)->Unit){
  val transaction=LocalSliderTransaction.current
  var active by remember{mutableStateOf(false)}
  val latest by rememberUpdatedState(transaction)
- DisposableEffect(Unit){onDispose{if(active)latest.second()}}
+ DisposableEffect(Unit){onDispose{if(active)latest.end()}}
  Text(label+"  "+String.format(java.util.Locale.US,"%.2f",value))
- Slider(value.coerceIn(range.start,range.endInclusive),{v->if(!active){active=true;transaction.first()};onValue(v)},onValueChangeFinished={if(active){active=false;transaction.second()}},valueRange=range,enabled=enabled)
+ Slider(value.coerceIn(range.start,range.endInclusive),{v->if(!active){active=true;transaction.begin()};onValue(v)},onValueChangeFinished={if(active){active=false;transaction.end()}},valueRange=range,enabled=enabled)
 }
 @Composable private fun Choices(names:List<String>,current:Int,onSelect:(Int)->Unit){
  Actions{names.forEachIndexed{i,n->FilterChip(selected=current==i,onClick={onSelect(i)},label={Text(n)},modifier=Modifier.padding(end=4.dp))}}
@@ -142,7 +143,7 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  OutlinedButton(onClick={section=7;showHome=false},modifier=Modifier.fillMaxWidth()){Text("작업 불러오기")}
  TextButton(onClick=onUpdate){Text("업데이트 확인")}
  }
- }else CompositionLocalProvider(LocalSliderTransaction provides ( {if(!sliderActive){snapshot();sliderActive=true}} to {sliderActive=false} )){
+ }else CompositionLocalProvider(LocalSliderTransaction provides SliderTransaction({if(!sliderActive){snapshot();sliderActive=true}}, {sliderActive=false})){
  Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp)){
  Text("Wallpaper Studio",style=MaterialTheme.typography.headlineSmall)
  Actions{TextButton(onClick={showHome=true}){Text("홈")};TextButton(onClick=onUpdate){Text("업데이트 확인")};TextButton(enabled=undo.isNotEmpty(),onClick={redo.add(project);project=undo.removeAt(undo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("실행 취소")};TextButton(enabled=redo.isNotEmpty(),onClick={undo.add(project);project=redo.removeAt(redo.lastIndex);if(project.layers.none{it.id==selected})choose(project.layers.lastOrNull()?.id)}){Text("다시 실행")}}
