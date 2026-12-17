@@ -132,7 +132,8 @@ fun mergePanels(a:StudioLayer,b:StudioLayer,bridgeGap:Float=0f):StudioLayer?{
  data class Bridge(val distance:Float,val area:Float,val path:Path)
  fun edges(path:Path)=contoursOf(path).flatMap{p->p.indices.map{i->p[i] to p[(i+1)%p.size]}}
  var best:Bridge?=null
- for((u,v) in edges(first))for((q,s) in edges(second)){
+ val firstEdges=edges(first);val secondEdges=edges(second)
+ for((u,v) in firstEdges)for((q,s) in secondEdges){
  val dx=v.first-u.first;val dy=v.second-u.second;val length=hypot(dx,dy)
  val ex=s.first-q.first;val ey=s.second-q.second;val el=hypot(ex,ey)
  if(length<4f||el<4f)continue
