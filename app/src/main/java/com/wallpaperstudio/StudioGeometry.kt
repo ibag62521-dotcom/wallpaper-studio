@@ -1,6 +1,10 @@
 package com.wallpaperstudio
 
 import android.graphics.PathMeasure
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Matrix
+import java.util.UUID
 import kotlin.math.*
 
 /** Geometry is stored in normalized layer coordinates; rotation uses physical pixels. */
@@ -57,13 +61,73 @@ fun alignEdge(l:StudioLayer,index:Int,others:List<StudioLayer>,gap:Float):Studio
  fun project(p:Pair<Float,Float>):Pair<Float,Float>{val d=(p.first-u.first)*nx+(p.second-u.second)*ny;return worldToLocal(l,(p.first+(gap-d)*nx) to (p.second+(gap-d)*ny))}
  return l.copy(shape=16,vertices=pts.mapIndexed{k,p->when(k){i->project(a);j->project(b);else->p}})
 }
-fun mergePanels(a:StudioLayer,b:StudioLayer):StudioLayer{
- // Convex enclosure intentionally removes the gap between two adjacent panels.
- val all=(layerPolygon(a).map{localToWorld(a,it)}+layerPolygon(b).map{localToWorld(b,it)}).distinct().sortedWith(compareBy<Pair<Float,Float>>{it.first}.thenBy{it.second})
- fun cross(o:Pair<Float,Float>,p:Pair<Float,Float>,q:Pair<Float,Float>)=(p.first-o.first)*(q.second-o.second)-(p.second-o.second)*(q.first-o.first)
- fun half(points:List<Pair<Float,Float>>):List<Pair<Float,Float>>{val result=mutableListOf<Pair<Float,Float>>();for(p in points){while(result.size>=2&&cross(result[result.size-2],result.last(),p)<=0)result.removeAt(result.lastIndex);result.add(p)};return result}
- val hull=half(all).dropLast(1)+half(all.asReversed()).dropLast(1)
- if(hull.size<3)return a
- val panel=panelFromPoints(hull.map{it.first/1440f to it.second/3120f})
- return a.copy(shape=16,vertices=panel.vertices,cx=panel.cx,cy=panel.cy,w=panel.w,h=panel.h,rotation=0f)
+/** Keep all contours (including holes) from the Android path boolean operation. */
+private fun contoursOf(path:Path):List<List<Pair<Float,Float>>> {
+ val m=PathMeasure(path,true)
+ val result=mutableListOf<List<Pair<Float,Float>>>()
+ do {
+   if(m.length>0.5f){
+     val contour=Path()
+     if(m.getSegment(0f,m.length,contour,true)){
+       contour.close()
+       val a=contour.approximate(.65f)
+       val points=mutableListOf<Pair<Float,Float>>()
+       for(i in a.indices step 3){
+         val p=a[i+1] to a[i+2]
+         if(points.lastOrNull()!=p)points.add(p)
+       }
+       if(points.size>1&&points.first()==points.last())points.removeAt(points.lastIndex)
+       if(points.size>=3)result.add(points)
+     }
+   }
+ }while(m.nextContour())
+ return result
+}
+/** Rebase the layer to actual cut bounds while retaining the source-image transform. */
+private fun reframe(a:StudioLayer,path:Path,id:String=a.id):StudioLayer?{
+ val contours=contoursOf(path)
+ if(contours.isEmpty())return null
+ val bounds=RectF();path.computeBounds(bounds,true)
+ val w=bounds.width();val h=bounds.height()
+ if(w<1f||h<1f)return null
+ val oldW=a.w*1440f;val oldH=a.h*3120f
+ val center=localToWorld(a,(bounds.centerX()/oldW+.5f) to (bounds.centerY()/oldH+.5f))
+ val normalized=contours.map{line->line.map{p->(p.first-bounds.left)/w to (p.second-bounds.top)/h}}
+ val crop=studioPhotoRect(a)
+ val photoBounds=listOf((crop.left-bounds.left)/w,(crop.top-bounds.top)/h,(crop.right-bounds.left)/w,(crop.bottom-bounds.top)/h)
+ return a.copy(id=id,shape=16,cx=center.first/1440f,cy=center.second/3120f,w=w/1440f,h=h/3120f,
+   vertices=normalized.first(),extraContours=normalized.drop(1),photoBounds=photoBounds,px=a.px*oldW/w,py=a.py*oldH/h)
+}
+fun splitStudioPanel(l:StudioLayer,direction:Int,gapPx:Float=20f):List<StudioLayer>{
+ val w=l.w*1440f;val h=l.h*3120f
+ val original=studioPath(l,w,h)
+ val b=RectF();original.computeBounds(b,true)
+ val nx=when(direction){0->1f;1->0f;else->.70710677f}
+ val ny=when(direction){0->0f;1->1f;else->.70710677f}
+ val extent=(hypot(b.width(),b.height())+gapPx+4f)*2f
+ val centerX=b.centerX();val centerY=b.centerY()
+ fun half(sign:Float):Path{
+   val x=centerX+sign*nx*gapPx.coerceAtLeast(0f)/2f
+   val y=centerY+sign*ny*gapPx.coerceAtLeast(0f)/2f
+   val tx=-ny*extent;val ty=nx*extent
+   val dx=sign*nx*extent;val dy=sign*ny*extent
+   return Path().apply{moveTo(x+tx,y+ty);lineTo(x-tx,y-ty);lineTo(x-tx+dx,y-ty+dy);lineTo(x+tx+dx,y+ty+dy);close()}
+ }
+ return listOf(-1f,1f).mapNotNull{sign->
+   val result=Path()
+   if(result.op(original,half(sign),Path.Op.INTERSECT))reframe(l,result,UUID.randomUUID().toString())else null
+ }
+}
+/** Merge as a true path union; keep disconnected contours instead of convexifying them. */
+fun mergePanels(a:StudioLayer,b:StudioLayer):StudioLayer?{
+ val aw=a.w*1440f;val ah=a.h*3120f;val bw=b.w*1440f;val bh=b.h*3120f
+ val first=studioPath(a,aw,ah)
+ val second=studioPath(b,bw,bh)
+ val center=worldToLocal(a,b.cx*1440f to b.cy*3120f)
+ val tx=(center.first-.5f)*aw;val ty=(center.second-.5f)*ah
+ val transform=Matrix().apply{setRotate(b.rotation-a.rotation);postTranslate(tx,ty)}
+ second.transform(transform)
+ val result=Path()
+ if(!result.op(first,second,Path.Op.UNION))return null
+ return reframe(a,result)
 }
