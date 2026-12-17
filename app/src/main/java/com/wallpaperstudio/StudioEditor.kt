@@ -225,7 +225,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Num("밝기",l.brightness,-128f..128f,!l.locked){v->updateLayer(l.id,{it.copy(brightness=v)})}
  Num("대비",l.contrast,0f..3f,!l.locked){v->updateLayer(l.id,{it.copy(contrast=v)})}
  Num("채도",l.saturation,0f..2f,!l.locked){v->updateLayer(l.id,{it.copy(saturation=v)})}
- TextButton(onClick={updateLayer(l.id,{it.copy(saturation=0f)})}){Text("흑백 변환")}
+ Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(saturation=0f)})}){Text("흑백 변환")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photoBounds=emptyList(),zoom=1f,px=0f,py=0f,photoRotation=0f)})}){Text("사진을 프레임에 맞추기")}}
  }
  }
  2->{
