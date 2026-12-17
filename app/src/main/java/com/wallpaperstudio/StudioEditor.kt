@@ -274,10 +274,12 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  }
  Actions{listOf(0,1,2).forEach{direction->TextButton(enabled=!l.locked,onClick={val parts=splitStudioPanel(l,direction,edgeGap);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(listOf("좌우 분할","상하 분할","사선 분할")[direction])}}}
  TextButton(onClick={mergeId=l.id;toast("병합할 다른 프레임을 선택하세요")}){Text("병합 대상 지정")}
- if(mergeId!=null&&mergeId!=l.id){TextButton(onClick={
+ if(mergeId!=null&&mergeId!=l.id){
+ Text("가까운 평행 경계는 설정한 간격 이내에서 연결합니다. 다른 사진은 실행 취소로 복구할 수 있습니다.")
+ TextButton(onClick={
  val other=project.layers.firstOrNull{it.id==mergeId}
  if(other!=null&&!other.locked&&!l.locked&&(other.kind=="photo"||other.kind=="shape")){
- val merged=mergePanels(l,other)
+ val merged=mergePanels(l,other,edgeGap)
  if(merged!=null){change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null}else toast("병합할 수 없는 모양")
  }}){Text("두 컷 병합 (선택 사진 유지)")}}
  }
