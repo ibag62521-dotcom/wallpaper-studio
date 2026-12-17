@@ -31,7 +31,9 @@ fun studioPhotoRect(l:StudioLayer):RectF {
  return when(l.shape){13->RectF(-w*.44f,-h*.46f,w*.44f,h*.31f);14->RectF(-w*.46f,-h*.35f,w*.46f,h*.35f);else->RectF().also{studioPath(l,w,h).computeBounds(it,true)}}
 }
 fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null,releasePhotos:Boolean=false,exportPhoto:((String,Float,Float,Float)->Bitmap?)?=null):Bitmap{
- val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val c=Canvas(b)
+ val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+ try{
+ val c=Canvas(b)
  c.scale(width/1440f,height/3120f)
  val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
  c.drawColor(project.bg)
@@ -44,8 +46,9 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  if(project.backgroundPhoto.isNotEmpty())load(project.backgroundPhoto,RectF(0f,0f,1440f,3120f),project.bgZoom)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
- c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);if(alpha<255)c.saveLayerAlpha(null,alpha)
  val rect=RectF(-w/2,-h/2,w/2,h/2);val path=studioPath(l,w,h)
+ c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation)
+ if(alpha<255){val bounds=when(l.kind){"photo","shape"->RectF().also{path.computeBounds(it,true);it.inset(-l.border-2f,-l.border-2f)};"effect"->rect;else->null};c.saveLayerAlpha(bounds,alpha)}
  fun fillPath(color:Int){p.color=color;p.style=Paint.Style.FILL;c.drawPath(path,p)}
  fun strokePath(){if(l.border>0){p.color=l.borderColor;p.strokeWidth=l.border;p.style=Paint.Style.STROKE;c.drawPath(path,p);p.style=Paint.Style.FILL}}
  if(l.kind=="photo"||l.kind=="shape"){
@@ -105,4 +108,5 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  c.restore()
  }
  return b
+ }catch(t:Throwable){b.recycle();throw t}
 }
