@@ -6,7 +6,7 @@ import kotlin.math.*
 /** Geometry is stored in normalized layer coordinates; rotation uses physical pixels. */
 fun layerPolygon(layer:StudioLayer):List<Pair<Float,Float>> {
  if(layer.shape==16&&layer.vertices.size>=3)return layer.vertices
- if(layer.shape==0||layer.shape==1||layer.shape==13||layer.shape==14)return listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
+ if(layer.shape==0||layer.shape==13||layer.shape==14)return listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
  val w=layer.w*1440f;val h=layer.h*3120f
  val measure=PathMeasure(studioPath(layer,w,h),true)
  val n=64
