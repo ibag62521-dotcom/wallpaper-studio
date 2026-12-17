@@ -64,11 +64,11 @@ class MainActivity:ComponentActivity(){
  } finally { connection.disconnect() }
  runOnUiThread {
  if(isFinishing || isDestroyed) return@runOnUiThread
- if(latest==null) Toast.makeText(this,"아직 배포된 업데이트가 없습니다",Toast.LENGTH_SHORT).show()
- else if(latest<=current) Toast.makeText(this,"최신 버전입니다",Toast.LENGTH_SHORT).show()
+ if(latest==null) Toast.makeText(this@MainActivity,"아직 배포된 업데이트가 없습니다",Toast.LENGTH_SHORT).show()
+ else if(latest<=current) Toast.makeText(this@MainActivity,"최신 버전입니다",Toast.LENGTH_SHORT).show()
  else android.app.AlertDialog.Builder(this).setTitle("새 버전이 있습니다").setMessage("버전 0."+latest+" 설치 파일을 열까요?").setPositiveButton("업데이트 받기"){_,_->startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/ibag62521-dotcom/wallpaper-studio/releases/tag/v"+latest)))}.setNegativeButton("나중에",null).show()
  }
- }catch(e:Exception){runOnUiThread{Toast.makeText(this,"업데이트 확인 실패",Toast.LENGTH_SHORT).show()}}
+ }catch(e:Exception){runOnUiThread{Toast.makeText(this@MainActivity,"업데이트 확인 실패",Toast.LENGTH_SHORT).show()}}
  }.start()
  }
  @Composable fun Editor(){
@@ -77,7 +77,7 @@ class MainActivity:ComponentActivity(){
  fun change(next:List<Panel>){undo.add(panels);if(undo.size>30)undo.removeAt(0);redo.clear();panels=next}
  fun edit(p:Panel){change(panels.mapIndexed{i,old->if(i==selected)p else old})}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
- if(uri!=null)try{val b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,uri)){d,_,_->d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE};edit(panels[selected].copy(photo=b))}catch(e:Exception){Toast.makeText(this,"사진 불러오기 실패",Toast.LENGTH_SHORT).show()}
+ if(uri!=null)try{val b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver,uri)){d,_,_->d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE};edit(panels[selected].copy(photo=b))}catch(e:Exception){Toast.makeText(this@MainActivity,"사진 불러오기 실패",Toast.LENGTH_SHORT).show()}
  }
  val preview=remember(panels){render(panels,360,780).asImageBitmap()}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)){
@@ -97,7 +97,7 @@ class MainActivity:ComponentActivity(){
  try{val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,"Wallpaper_"+System.currentTimeMillis()+".png");put(MediaStore.Images.Media.MIME_TYPE,"image/png");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/WallpaperStudio");put(MediaStore.Images.Media.IS_PENDING,1)}
  val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:error("저장 실패")
  try{contentResolver.openOutputStream(uri)?.use{check(render(panels,1440,3120).compress(Bitmap.CompressFormat.PNG,100,it))}?:error("저장 실패");contentResolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)}catch(e:Exception){contentResolver.delete(uri,null,null);throw e}
- Toast.makeText(this,"배경화면 저장 완료",Toast.LENGTH_SHORT).show()}catch(e:Exception){Toast.makeText(this,"저장 실패",Toast.LENGTH_SHORT).show()}
+ Toast.makeText(this@MainActivity,"배경화면 저장 완료",Toast.LENGTH_SHORT).show()}catch(e:Exception){Toast.makeText(this@MainActivity,"저장 실패",Toast.LENGTH_SHORT).show()}
  },modifier=Modifier.fillMaxWidth()){Text("배경화면 만들기")}
  }
  }
