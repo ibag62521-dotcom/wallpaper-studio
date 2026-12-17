@@ -72,4 +72,19 @@ class StudioInstrumentedTest {
    val b=renderStudio(StudioProject(layers,gradient=true),144,312,{null})
    assertEquals(144,b.width);b.recycle()
  }
+ @Test fun photoMirrorChangesPixelsAndPersists(){
+   val source=Bitmap.createBitmap(144,312,Bitmap.Config.ARGB_8888)
+   val canvas=android.graphics.Canvas(source)
+   val paint=android.graphics.Paint().apply{color=Color.RED}
+   canvas.drawRect(0f,0f,72f,312f,paint)
+   paint.color=Color.BLUE;canvas.drawRect(72f,0f,144f,312f,paint)
+   val layer=StudioLayer(kind="photo",photo="example",w=1f,h=1f,border=0f,mirrorPhoto=true)
+   val project=StudioProject(listOf(layer))
+   val result=renderStudio(project,144,312,{source})
+   try{
+     assertEquals(Color.BLUE,result.getPixel(24,156))
+     assertEquals(Color.RED,result.getPixel(120,156))
+     assertEquals(project,projectFromJson(JSONObject(project.toJson().toString())))
+   }finally{result.recycle();source.recycle()}
+ }
 }
