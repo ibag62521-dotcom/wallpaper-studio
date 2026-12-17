@@ -12,10 +12,7 @@ fun layerPolygon(layer:StudioLayer):List<Pair<Float,Float>> {
  if(layer.shape==16&&layer.vertices.size>=3)return layer.vertices
  if(layer.shape==0||layer.shape==13||layer.shape==14)return listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
  val w=layer.w*1440f;val h=layer.h*3120f
- val measure=PathMeasure(studioPath(layer,w,h),true)
- val n=64
- val pos=FloatArray(2)
- return (0 until n).map { i->measure.getPosTan(measure.length*i/n,pos,null);(pos[0]/w+.5f) to (pos[1]/h+.5f) }
+ return contoursOf(studioPath(layer,w,h)).firstOrNull()?.map{(it.first/w+.5f) to (it.second/h+.5f)} ?: listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
 }
 fun localToWorld(l:StudioLayer,p:Pair<Float,Float>):Pair<Float,Float>{
  val x=(p.first-.5f)*l.w*1440f;val y=(p.second-.5f)*l.h*3120f
@@ -119,7 +116,7 @@ fun splitStudioPanel(l:StudioLayer,direction:Int,gapPx:Float=20f):List<StudioLay
  }
 }
 /** Merge as a true path union; keep disconnected contours instead of convexifying them. */
-fun mergePanels(a:StudioLayer,b:StudioLayer):StudioLayer?{
+fun mergePanels(a:StudioLayer,b:StudioLayer,bridgeGap:Float=0f):StudioLayer?{
  val aw=a.w*1440f;val ah=a.h*3120f;val bw=b.w*1440f;val bh=b.h*3120f
  val first=studioPath(a,aw,ah)
  val second=studioPath(b,bw,bh)
@@ -129,5 +126,39 @@ fun mergePanels(a:StudioLayer,b:StudioLayer):StudioLayer?{
  second.transform(transform)
  val result=Path()
  if(!result.op(first,second,Path.Op.UNION))return null
+ if(bridgeGap>0f){
+ // Connect facing, nearly parallel edges only where their projected ranges overlap.
+ // A union of the bridge and both cut paths preserves concave outer corners.
+ data class Bridge(val distance:Float,val area:Float,val path:Path)
+ fun edges(path:Path)=contoursOf(path).flatMap{p->p.indices.map{i->p[i] to p[(i+1)%p.size]}}
+ var best:Bridge?=null
+ for((u,v) in edges(first))for((q,s) in edges(second)){
+ val dx=v.first-u.first;val dy=v.second-u.second;val length=hypot(dx,dy)
+ val ex=s.first-q.first;val ey=s.second-q.second;val el=hypot(ex,ey)
+ if(length<4f||el<4f)continue
+ val tx=dx/length;val ty=dy/length;val nx=-ty;val ny=tx
+ if(abs(tx*ex/el+ty*ey/el)<.98f)continue
+ fun proj(p:Pair<Float,Float>)=(p.first-u.first)*tx+(p.second-u.second)*ty
+ fun normal(p:Pair<Float,Float>)=(p.first-u.first)*nx+(p.second-u.second)*ny
+ val nq=normal(q);val ns=normal(s)
+ if(nq*ns<=0f||max(abs(nq),abs(ns))>bridgeGap+2f||abs(nq-ns)>10f)continue
+ val start=max(0f,min(proj(q),proj(s)));val end=min(length,max(proj(q),proj(s)))
+ if(end-start<4f)continue
+ val d1=nq+(ns-nq)*(start-proj(q))/(proj(s)-proj(q))
+ val d2=nq+(ns-nq)*(end-proj(q))/(proj(s)-proj(q))
+ val distance=(abs(d1)+abs(d2))/2
+ val sign=if(d1>0)1f else -1f
+ val bridge=Path().apply{
+ moveTo(u.first+start*tx-nx*sign,u.second+start*ty-ny*sign)
+ lineTo(u.first+end*tx-nx*sign,u.second+end*ty-ny*sign)
+ lineTo(u.first+end*tx+nx*(d2+sign),u.second+end*ty+ny*(d2+sign))
+ lineTo(u.first+start*tx+nx*(d1+sign),u.second+start*ty+ny*(d1+sign));close()
+ }
+ val previous=best
+ val area=end-start
+ if(previous==null||distance<previous.distance-1f||(abs(distance-previous.distance)<=1f&&area>previous.area))best=Bridge(distance,area,bridge)
+ }
+ best?.let{result.op(it.path,Path.Op.UNION)}
+ }
  return reframe(a,result)
 }
