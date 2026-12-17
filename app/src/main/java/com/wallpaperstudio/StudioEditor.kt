@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import kotlin.math.*
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable private fun Actions(content:@Composable RowScope.()->Unit){
  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,content=content)
@@ -82,6 +85,8 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  var filesVersion by remember{mutableIntStateOf(0)}
  var confirmLayout by remember{mutableIntStateOf(-1)}
  var showHome by remember{mutableStateOf(true)}
+ var exporting by remember{mutableStateOf(false)}
+ val scope=rememberCoroutineScope()
  val undo=remember{mutableStateListOf<StudioProject>()};val redo=remember{mutableStateListOf<StudioProject>()}
  fun toast(s:String){Toast.makeText(context,s,Toast.LENGTH_SHORT).show()}
  fun snapshot(){undo.add(project);if(undo.size>60)undo.removeAt(0);redo.clear()}
@@ -118,7 +123,6 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  val currentProject by rememberUpdatedState(project)
  val currentSelected by rememberUpdatedState(selected)
  val currentMode by rememberUpdatedState(dragMode)
- val currentVertex by rememberUpdatedState(vertex)
  if(showHome){
  Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
  Text("Wallpaper Studio",style=MaterialTheme.typography.headlineLarge)
@@ -127,6 +131,7 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Button(onClick={restore(StudioProject(studioTemplate(6)));section=0;showHome=false},modifier=Modifier.fillMaxWidth()){Text("만화형 배경화면")}
  Button(onClick={restore(StudioProject(studioTemplate(5)));section=2;showHome=false},modifier=Modifier.fillMaxWidth()){Text("콜라주 배경화면")}
  Button(onClick={restore(StudioProject());showHome=false},modifier=Modifier.fillMaxWidth()){Text("자유 제작")}
+ OutlinedButton(onClick={showHome=false},modifier=Modifier.fillMaxWidth()){Text("편집 계속하기")}
  OutlinedButton(onClick={section=7;showHome=false},modifier=Modifier.fillMaxWidth()){Text("작업 불러오기")}
  TextButton(onClick=onUpdate){Text("업데이트 확인")}
  }
@@ -239,8 +244,8 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null
  }}){Text("두 컷 병합 (선택 사진 유지)")}}
  }
- Num("가로 크기",l.w,.02f..2f,!l.locked){v->updateLayer(l.id,{it.copy(w=v)})}
- Num("세로 크기",l.h,.02f..2f,!l.locked){v->updateLayer(l.id,{it.copy(h=v)})}
+ Num("가로 크기",l.w,.02f..2f,!l.locked){v->updateLayer(l.id,{if(it.kind in listOf("photo","shape")&&it.shape in listOf(1,3))it.copy(w=v,h=v*1440f/3120f)else it.copy(w=v)})}
+ Num("세로 크기",l.h,.02f..2f,!l.locked){v->updateLayer(l.id,{if(it.kind in listOf("photo","shape")&&it.shape in listOf(1,3)){val w=(v*3120f/1440f).coerceAtMost(2f);it.copy(w=w,h=w*1440f/3120f)}else it.copy(h=v)})}
  Num("가로 위치",l.cx,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cx=v)})}
  Num("세로 위치",l.cy,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cy=v)})}
  Num("회전",l.rotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(rotation=v)})}
@@ -263,11 +268,14 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Actions{FilterChip(l.bold,{updateLayer(l.id,{it.copy(bold=!it.bold)})},{Text("굵게")});FilterChip(l.italic,{updateLayer(l.id,{it.copy(italic=!it.italic)})},{Text("기울임")});FilterChip(l.vertical,{updateLayer(l.id,{it.copy(vertical=!it.vertical)})},{Text("세로쓰기")})}
  ColorField("글자색",l.textColor){v->updateLayer(l.id,{it.copy(textColor=v)})}
  ColorField("외곽선색",l.borderColor){v->updateLayer(l.id,{it.copy(borderColor=v)})}
+ Num("글자 가로 위치",l.cx,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cx=v)})}
+ Num("글자 세로 위치",l.cy,-.5f..1.5f,!l.locked){v->updateLayer(l.id,{it.copy(cy=v)})}
+ Num("글자 회전",l.rotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(rotation=v)})}
  }
  }
  4->{
  Actions{TextButton(onClick={add(StudioLayer(kind="bubble",w=.55f,h=.16f,text="대사"))}){Text("말풍선")};TextButton(onClick={add(StudioLayer(kind="effect",w=.95f,h=.8f,border=5f))}){Text("만화 효과")};TextButton(onClick={add(StudioLayer(kind="text",text="!!",fontSize=130f,bold=true,w=.3f,h=.15f))}){Text("효과음")};TextButton(onClick={add(StudioLayer(kind="shape",shape=6,w=.2f,h=.1f))}){Text("장식")}}
- if(layer?.kind=="bubble"){val l=layer;Choices(listOf("일반","생각","외침","사각"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};Num("꼬리 위치",l.tail,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(tail=v)})};TextButton(onClick={section=3}){Text("대사 편집")}}
+ if(layer?.kind=="bubble"){val l=layer;Choices(listOf("일반","생각","외침","사각"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};Choices(listOf("아래","위","왼쪽","오른쪽"),l.tailSide){v->updateLayer(l.id,{it.copy(tailSide=v)})};Num("꼬리 위치",l.tail,0f..1f,!l.locked){v->updateLayer(l.id,{it.copy(tail=v)})};Num("꼬리 기울기",l.tailLean,-.4f.. .4f,!l.locked){v->updateLayer(l.id,{it.copy(tailLean=v)})};ColorField("말풍선 색",l.fill){v->updateLayer(l.id,{it.copy(fill=v)})};TextButton(onClick={section=3}){Text("대사 편집")}}
  if(layer?.kind=="effect"){val l=layer;Choices(listOf("집중선","속도선","스크린톤"),l.shape){v->updateLayer(l.id,{it.copy(shape=v)})};ColorField("효과 색상",l.textColor){v->updateLayer(l.id,{it.copy(textColor=v)})}}
  }
  5->{
@@ -298,7 +306,14 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Actions{templates.forEach{n->TextButton(onClick={try{restore(storage.load(n,true));name=n}catch(e:Exception){toast("불러오기 실패")}}){Text(n)}}}
  }
  }
- Button(onClick={try{saveWallpaper(context,project,storage);toast("배경화면 저장 완료")}catch(e:Exception){toast("저장 실패")}},modifier=Modifier.fillMaxWidth()){Text("배경화면 만들기")}
+ Button(enabled=!exporting,onClick={
+ val frozen=project;exporting=true
+ scope.launch{
+ try{withContext(Dispatchers.IO){saveWallpaper(context,frozen,storage)};toast("배경화면 저장 완료")}
+ catch(e:Exception){toast("저장 실패: "+(e.localizedMessage?:"파일을 확인하세요"))}
+ finally{exporting=false}
+ }
+ },modifier=Modifier.fillMaxWidth()){Text(if(exporting)"배경화면 저장 중" else "배경화면 만들기")}
  }
  if(confirmLayout>=0)AlertDialog(onDismissRequest={confirmLayout=-1},title={Text("템플릿 변경")},text={Text("현재 레이어 배치를 새 템플릿으로 교체합니다. 실행 취소가 가능합니다.")},confirmButton={TextButton(onClick={templateIndex=confirmLayout;restore(project.copy(layers=studioTemplate(confirmLayout)));confirmLayout=-1}){Text("적용")}},dismissButton={TextButton(onClick={confirmLayout=-1}){Text("취소")}})
 }
@@ -307,7 +322,7 @@ private fun saveWallpaper(context:Context,project:StudioProject,storage:StudioSt
  val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,"Wallpaper_"+System.currentTimeMillis()+".png");put(MediaStore.Images.Media.MIME_TYPE,"image/png");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/WallpaperStudio");put(MediaStore.Images.Media.IS_PENDING,1)}
  val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:error("저장 실패")
  try{
- val bitmap=renderStudio(project,1440,3120,storage::bitmap)
+ val bitmap=renderStudio(project,1440,3120,storage::exportBitmap,releasePhotos=true)
  try{resolver.openOutputStream(uri)?.use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}?:error("저장 실패")}finally{bitmap.recycle()}
  resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)
  }catch(e:Exception){resolver.delete(uri,null,null);throw e}
