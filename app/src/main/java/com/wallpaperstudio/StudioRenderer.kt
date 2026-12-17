@@ -25,7 +25,7 @@ fun studioPath(l:StudioLayer,w:Float,h:Float):Path {
  }
  return p
 }
-fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null):Bitmap{
+fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null,releasePhotos:Boolean=false):Bitmap{
  val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val c=Canvas(b)
  c.scale(width/1440f,height/3120f)
  val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -35,7 +35,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val scale=max(rect.width()/img.width,rect.height()/img.height)*zoom
  c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);p.alpha=255;c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
  }
- if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}
+ if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
  c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);c.saveLayerAlpha(null,alpha)
@@ -45,6 +45,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  if(l.kind=="photo"||l.kind=="shape"){
  fillPath(l.fill)
  if(l.kind=="photo"&&l.photo.isNotEmpty())photo(l.photo)?.let{img->
+ try{
  c.save();c.clipPath(path)
  val pathBounds=RectF();path.computeBounds(pathBounds,true)
  val inner=when(l.shape){13->RectF(rect.left+w*.06f,rect.top+h*.04f,rect.right-w*.06f,rect.bottom-h*.19f);14->RectF(rect.left+w*.04f,rect.top+h*.15f,rect.right-w*.04f,rect.bottom-h*.15f);else->pathBounds}
@@ -53,6 +54,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val k=l.contrast;val t=(1-k)*128+l.brightness
  matrix.postConcat(ColorMatrix(floatArrayOf(k,0f,0f,0f,t,0f,k,0f,0f,t,0f,0f,k,0f,t,0f,0f,0f,1f,0f)))
  p.colorFilter=ColorMatrixColorFilter(matrix);image(img,inner,l.zoom,l.px*w,l.py*h,l.photoRotation);p.colorFilter=null;c.restore()
+ }finally{if(releasePhotos)img.recycle()}
  }
  if(l.shape==14){p.color=l.borderColor;for(i in 0..7){val x=rect.left+w*(i+.3f)/8;c.drawRect(x,rect.top+h*.04f,x+w*.07f,rect.top+h*.1f,p);c.drawRect(x,rect.bottom-h*.1f,x+w*.07f,rect.bottom-h*.04f,p)}}
  strokePath()
@@ -77,7 +79,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val ex=when(l.tailSide){2->rect.left;3->rect.right;else->(x+l.tailLean*w).coerceIn(rect.left,rect.right)}
  val ey=when(l.tailSide){0->rect.bottom;1->rect.top;else->(y+l.tailLean*h).coerceIn(rect.top,rect.bottom)}
  if(l.shape==1){bubble.addCircle(x+(ex-x)*.62f,y+(ey-y)*.62f,min(w,h)*.055f,Path.Direction.CW);bubble.addCircle(ex,ey,min(w,h)*.028f,Path.Direction.CW);bubble.addPath(body)}
- else{val base=if(horizontal)w*.08f else h*.08f;bubble.moveTo(x-if(horizontal)base else 0f,y-if(horizontal)0f else base);bubble.lineTo(ex,ey);bubble.lineTo(x+if(horizontal)base else 0f,y+if(horizontal)0f else base);bubble.close();bubble.op(body,Path.Op.UNION)}
+ else{val base=if(horizontal)w*.08f else h*.08f;bubble.moveTo(x-(if(horizontal)base else 0f),y-(if(horizontal)0f else base));bubble.lineTo(ex,ey);bubble.lineTo(x+(if(horizontal)base else 0f),y+(if(horizontal)0f else base));bubble.close();bubble.op(body,Path.Op.UNION)}
  p.color=l.fill;c.drawPath(bubble,p);if(l.border>0){p.style=Paint.Style.STROKE;p.strokeWidth=l.border;p.color=l.borderColor;c.drawPath(bubble,p);p.style=Paint.Style.FILL}
  }
  p.typeface=Typeface.create(l.font,(if(l.bold)Typeface.BOLD else 0) or (if(l.italic)Typeface.ITALIC else 0));p.textSize=l.fontSize;p.color=l.textColor
