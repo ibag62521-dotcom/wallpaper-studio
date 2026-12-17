@@ -25,7 +25,7 @@ fun studioPath(l:StudioLayer,w:Float,h:Float):Path {
  }
  return p
 }
-fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?):Bitmap{
+fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitmap?,selection:String?=null):Bitmap{
  val b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);val c=Canvas(b)
  c.scale(width/1440f,height/3120f)
  val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -35,7 +35,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  val scale=max(rect.width()/img.width,rect.height()/img.height)*zoom
  c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
  }
- if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{image(it,RectF(0f,0f,1440f,3120f))}
+ if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
  c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);c.saveLayerAlpha(-w*2,-h*2,w*2,h*2,alpha)
@@ -81,6 +81,12 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  lines.forEachIndexed{i,s->drawLine(s,(i-(lines.size-1)/2f)*l.fontSize*1.15f-(p.ascent()+p.descent())/2)}
  }
  c.restore();c.restore()
+ }
+ project.layers.firstOrNull{it.id==selection&&!it.hidden}?.let{l->
+ val w=l.w*1440f;val h=l.h*3120f;c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation)
+ p.color=0xff3285eb.toInt();p.strokeWidth=5f;p.style=Paint.Style.STROKE;p.pathEffect=DashPathEffect(floatArrayOf(18f,10f),0f);c.drawPath(studioPath(l,w,h),p);p.pathEffect=null;p.style=Paint.Style.FILL
+ if(l.shape==16)l.vertices.forEach{v->p.color=Color.WHITE;c.drawCircle((v.first-.5f)*w,(v.second-.5f)*h,15f,p);p.color=0xff3285eb.toInt();p.style=Paint.Style.STROKE;c.drawCircle((v.first-.5f)*w,(v.second-.5f)*h,15f,p);p.style=Paint.Style.FILL}
+ c.restore()
  }
  return b
 }
