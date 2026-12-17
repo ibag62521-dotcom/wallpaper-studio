@@ -24,9 +24,20 @@ class StudioStorage(private val context:Context){
  if(!key.matches(Regex("[a-f0-9-]{36}")))return null
  cache.get(key)?.let{return it}
  return try{ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(photos,key))){d,info,_->d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
- val w=info.size.width;val h=info.size.height;val ratio=(4096f/maxOf(w,h)).coerceAtMost(1f)
+ val w=info.size.width;val h=info.size.height;val ratio=(1600f/maxOf(w,h)).coerceAtMost(1f)
  if(ratio<1f)d.setTargetSize((w*ratio).toInt().coerceAtLeast(1),(h*ratio).toInt().coerceAtLeast(1))
  }.also{cache.put(key,it)}}catch(e:Exception){null}
+ }
+ /** Decode from the preserved original, not the preview cache. Limit memory on low-RAM devices. */
+ fun exportBitmap(key:String):Bitmap?{
+ if(!key.matches(Regex("[a-f0-9-]{36}")))error("Invalid photo key")
+ return ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(photos,key))){d,info,_->
+ d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+ val w=info.size.width;val h=info.size.height
+ val maxPixels=(Runtime.getRuntime().maxMemory()/16L).coerceIn(2000000L,24000000L)
+ val ratio=kotlin.math.sqrt(maxPixels.toDouble()/(w.toDouble()*h)).coerceAtMost(1.0)
+ if(ratio<1.0)d.setTargetSize((w*ratio).toInt().coerceAtLeast(1),(h*ratio).toInt().coerceAtLeast(1))
+ }
  }
  private fun file(name:String,template:Boolean):File{
  require(name.isNotBlank()&&name.length<=80&&name.none{it=='/'||it=='\\'||it.code<32}&&name!="."&&name!="..")
