@@ -38,7 +38,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{try{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}finally{if(releasePhotos)it.recycle()}}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
- c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);c.saveLayerAlpha(null,alpha)
+ c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);if(alpha<255)c.saveLayerAlpha(null,alpha)
  val rect=RectF(-w/2,-h/2,w/2,h/2);val path=studioPath(l,w,h)
  fun fillPath(color:Int){p.color=color;p.style=Paint.Style.FILL;c.drawPath(path,p)}
  fun strokePath(){if(l.border>0){p.color=l.borderColor;p.strokeWidth=l.border;p.style=Paint.Style.STROKE;c.drawPath(path,p);p.style=Paint.Style.FILL}}
@@ -91,7 +91,7 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  }
  lines.forEachIndexed{i,s->drawLine(s,(i-(lines.size-1)/2f)*l.fontSize*1.15f-(p.ascent()+p.descent())/2)}
  }
- c.restore();c.restore()
+ if(alpha<255)c.restore();c.restore()
  }
  project.layers.firstOrNull{it.id==selection&&!it.hidden}?.let{l->
  val w=l.w*1440f;val h=l.h*3120f;c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation)
