@@ -20,7 +20,7 @@ data class StudioLayer(
 data class StudioProject(val layers:List<StudioLayer> = emptyList(),val bg:Int=0xffeeecec.toInt(),val bg2:Int=Color.WHITE,val gradient:Boolean=false,val backgroundPhoto:String="",val bgZoom:Float=1f,val bgX:Float=0f,val bgY:Float=0f,val bgRotation:Float=0f)
 
 val shapeNames=listOf("직사각형","정사각형","둥근 사각형","원형","타원형","하트","별","육각형","마름모","사다리꼴","평행사변형","삼각형","아치형","폴라로이드","필름형","찢어진 종이","자유 다각형")
-val templateNames=listOf("세로 4컷","2×2 격자","강조형","비대칭","사선 만화형","자유 배치형","원본 참고형","역방향","교차","중앙 집중","지그재그","주인공 강조","다이아몬드","비대칭 분할","대각선 강조")
+val templateNames=listOf("세로 4컷","2×2 격자","강조형","비대칭","사선 만화형","자유 배치형","다이내믹 컷형","역방향","교차","중앙 집중","지그재그","주인공 강조","다이아몬드","비대칭 분할","대각선 강조")
 private val templatePoints=listOf(
 listOf("5,25 95,25 95,61 5,61","5,64 95,64 95,100 5,100","5,103 95,103 95,139 5,139","5,142 95,142 95,178 5,178"),
 listOf("5,25 49,25 49,100 5,100","51,25 95,25 95,100 51,100","5,102 49,102 49,178 5,178","51,102 95,102 95,178 51,178"),
