@@ -240,6 +240,7 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  StudioSideTool("plus","확대",enabled=previewZoom<2f){previewZoom=(previewZoom+.25f).coerceAtMost(2f)}
  TextButton(onClick={previewZoom=1f},contentPadding=PaddingValues(0.dp),modifier=Modifier.fillMaxWidth().height(32.dp)){Text((previewZoom*100).toInt().toString()+"%",fontSize=11.sp)}
  StudioSideTool("minus","축소",enabled=previewZoom>.5f){previewZoom=(previewZoom-.25f).coerceAtLeast(.5f)}
+ StudioSideTool("flip","좌우 반전",enabled=!fullPreview&&layer?.kind=="photo"&&layer.locked==false&&layer.photo.isNotEmpty()){layer?.let{l->updateLayer(l.id,{it.copy(mirrorPhoto=!it.mirrorPhoto)})}}
  StudioSideTool("rotate","회전",enabled=!fullPreview&&layer?.locked==false){layer?.let{l->updateLayer(l.id,{it.copy(rotation=((it.rotation+90f+180f)%360f+360f)%360f-180f)})}}
  }
  }
@@ -280,10 +281,11 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  Num("가로 위치",l.px,-2f..2f,!l.locked){v->updateLayer(l.id,{it.copy(px=v)})}
  Num("세로 위치",l.py,-2f..2f,!l.locked){v->updateLayer(l.id,{it.copy(py=v)})}
  Num("사진 회전",l.photoRotation,-180f..180f,!l.locked){v->updateLayer(l.id,{it.copy(photoRotation=v)})}
+ FilterChip(selected=l.mirrorPhoto,onClick={updateLayer(l.id,{it.copy(mirrorPhoto=!it.mirrorPhoto)})},enabled=!l.locked,label={Text("좌우 반전")})
  Num("밝기",l.brightness,-128f..128f,!l.locked){v->updateLayer(l.id,{it.copy(brightness=v)})}
  Num("대비",l.contrast,0f..3f,!l.locked){v->updateLayer(l.id,{it.copy(contrast=v)})}
  Num("채도",l.saturation,0f..2f,!l.locked){v->updateLayer(l.id,{it.copy(saturation=v)})}
- Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(saturation=0f)})}){Text("흑백 변환")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photoBounds=emptyList(),zoom=1f,px=0f,py=0f,photoRotation=0f)})}){Text("사진을 프레임에 맞추기")}}
+ Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(saturation=0f)})}){Text("흑백 변환")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{it.copy(photoBounds=emptyList(),zoom=1f,px=0f,py=0f,photoRotation=0f,mirrorPhoto=false)})}){Text("사진을 프레임에 맞추기")}}
  }
  }
  2->{
