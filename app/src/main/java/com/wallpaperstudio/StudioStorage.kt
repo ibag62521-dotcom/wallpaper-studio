@@ -11,7 +11,7 @@ import java.util.UUID
 class StudioStorage(private val context:Context){
  private val root=File(context.filesDir,"studio").apply{mkdirs()}
  private val photos=File(root,"photos").apply{mkdirs()}
- private val cache=object:LruCache<String,Bitmap>(64*1024*1024){override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount}
+ private val cache=object:LruCache<String,Bitmap>((Runtime.getRuntime().maxMemory()/12).coerceIn(8L*1024*1024,48L*1024*1024).toInt()){override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount}
  fun importPhoto(uri:Uri):String{
  val key=UUID.randomUUID().toString()
  val dest=File(photos,key)
@@ -29,15 +29,26 @@ class StudioStorage(private val context:Context){
  }.also{cache.put(key,it)}}catch(e:Exception){null}
  }
  /** Decode from the preserved original, not the preview cache. Limit memory on low-RAM devices. */
- fun exportBitmap(key:String):Bitmap?{
+ fun clearPreviewCache(){cache.evictAll()}
+ fun exportBitmap(key:String,targetW:Float,targetH:Float,zoom:Float):Bitmap?{
  if(!key.matches(Regex("[a-f0-9-]{36}")))error("Invalid photo key")
- return ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(photos,key))){d,info,_->
+ val file=File(photos,key)
+ require(file.isFile){"원본 사진 파일이 없습니다"}
+ val runtime=Runtime.getRuntime()
+ var budget=((runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()))/3L/4L).coerceIn(1500000L,32000000L)
+ repeat(3){
+ try{
+ return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){d,info,_->
  d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
  val w=info.size.width;val h=info.size.height
- val maxPixels=(Runtime.getRuntime().maxMemory()/16L).coerceIn(2000000L,24000000L)
- val ratio=kotlin.math.sqrt(maxPixels.toDouble()/(w.toDouble()*h)).coerceAtMost(1.0)
- if(ratio<1.0)d.setTargetSize((w*ratio).toInt().coerceAtLeast(1),(h*ratio).toInt().coerceAtLeast(1))
+ val desired=(maxOf(targetW/w,targetH/h)*zoom*1.15f).coerceIn(.001f,1f)
+ val memory=kotlin.math.sqrt(budget.toDouble()/(w.toDouble()*h))
+ val ratio=minOf(desired.toDouble(),memory,1.0)
+ if(ratio<1.0)d.setTargetSize(kotlin.math.ceil(w*ratio).toInt().coerceAtLeast(1),kotlin.math.ceil(h*ratio).toInt().coerceAtLeast(1))
  }
+ }catch(e:OutOfMemoryError){budget=(budget/2).coerceAtLeast(250000L);if(it==2)throw java.io.IOException("메모리가 부족하여 원본 사진을 열 수 없습니다",e)}
+ }
+ error("사진 디코딩 실패")
  }
  private fun file(name:String,template:Boolean):File{
  require(name.isNotBlank()&&name.length<=80&&name.none{it=='/'||it=='\\'||it.code<32}&&name!="."&&name!="..")
