@@ -3,23 +3,75 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed APK to GitHub Releases
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      APP_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: WallpaperStudio-debug
           path: app/build/outputs/apk/debug/*.apk
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APP_VERSION_CODE: ${{ github.run_number }}
+      WS_STORE_PASSWORD: ${{ secrets.WS_STORE_PASSWORD }}
+      WS_KEY_ALIAS: ${{ secrets.WS_KEY_ALIAS }}
+      WS_KEY_PASSWORD: ${{ secrets.WS_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Restore private signing key
+        env:
+          KEY_B64: ${{ secrets.WS_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEY_B64" && test -n "$WS_STORE_PASSWORD" && test -n "$WS_KEY_ALIAS" && test -n "$WS_KEY_PASSWORD" || { echo "::error::Signing secrets missing"; exit 1; }
+          umask 077
+          printf '%s' "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/wallpaper.jks"
+          echo "WS_KEYSTORE=$RUNNER_TEMP/wallpaper.jks" >> "$GITHUB_ENV"
+      - run: gradle :app:assembleRelease
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          cp "$APK" WallpaperStudio.apk
+          gh release create "v$APP_VERSION_CODE" WallpaperStudio.apk --target "$GITHUB_SHA" --title "Wallpaper Studio 0.$APP_VERSION_CODE" --generate-notes
+      - name: Remove private signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/wallpaper.jks"
