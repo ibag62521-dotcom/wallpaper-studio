@@ -1,6 +1,6 @@
 # APK 배포 및 업데이트
 
-main에 코드를 올리면 Android APK 워크플로가 테스트용 debug APK를 빌드합니다. debug APK는 com.wallpaperstudio.debug로 정식 앱과 분리되며, 러너의 임시 서명을 사용하므로 버전 간 덮어쓰기를 보장하지 않습니다.
+자동 빌드는 비활성화되어 있습니다. 사용자 승인 이후 Actions에서 Android APK 워크플로를 직접 실행해야 테스트용 debug APK를 빌드합니다. debug APK는 com.wallpaperstudio.debug로 정식 앱과 분리되며, 러너의 임시 서명을 사용하므로 버전 간 덮어쓰기를 보장하지 않습니다.
 
 정식 앱은 com.wallpaperstudio를 유지하고 동일한 개인 서명 키를 사용합니다. 최초 배포 전 개발자 PC에서 JDK keytool로 개인 키를 생성하고 안전하게 백업하세요.
 
