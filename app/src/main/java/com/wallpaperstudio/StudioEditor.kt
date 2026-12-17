@@ -123,8 +123,8 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  var project by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=androidx.compose.runtime.saveable.Saver<StudioProject,String>(save={it.toJson().toString()},restore={projectFromJson(org.json.JSONObject(it))})){mutableStateOf(StudioProject(studioTemplate(6)))}
  var selected by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(project.layers.firstOrNull()?.id)}
  var level by remember{mutableIntStateOf(1)}
- var section by remember{mutableIntStateOf(0)}
- var dragMode by remember{mutableIntStateOf(0)}
+ var section by androidx.compose.runtime.saveable.rememberSaveable{mutableIntStateOf(0)}
+ var dragMode by androidx.compose.runtime.saveable.rememberSaveable{mutableIntStateOf(0)}
  var vertex by remember{mutableIntStateOf(0)}
  var edgeGap by remember{mutableFloatStateOf(20f)}
  var templateIndex by remember{mutableIntStateOf(6)}
@@ -341,9 +341,9 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  if(page==2 && layer?.shape==16)Choices(listOf("프레임 이동","꼭짓점 이동"),if(dragMode==2)1 else 0){dragMode=it*2}
  when(page){
  0->{
- Choices(listOf("전체","클래식 컷형","사선 컷형"),templateFilter){templateFilter=it}
+ Choices(listOf("전체","기본 배치","사선 컷","강조형"),templateFilter){templateFilter=it}
  Actions{templateNames.forEachIndexed{i,n->
- if(templateFilter==0||(templateFilter==1&&i<6)||(templateFilter==2&&i>=6)){
+ if(templateFilter==0 || templateFilter==when(i){0,1,3,5->1;2,9,11,14->3;else->2}){
  val thumb=remember(i){renderStudio(StudioProject(studioTemplate(i)),108,234,{null}).asImageBitmap()}
  Surface(onClick={confirmLayout=i},shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(if(templateIndex==i)2.dp else 1.dp,if(templateIndex==i)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.width(104.dp).padding(4.dp)){
  Column(Modifier.padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
