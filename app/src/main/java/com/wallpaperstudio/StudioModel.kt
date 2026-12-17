@@ -7,6 +7,7 @@ import org.json.JSONArray
 data class StudioLayer(
  val id:String=UUID.randomUUID().toString(),val kind:String="photo",val shape:Int=0,
  val vertices:List<Pair<Float,Float>> = emptyList(),
+ val extraContours:List<List<Pair<Float,Float>>> = emptyList(),val photoBounds:List<Float> = emptyList(),
  val cx:Float=.5f,val cy:Float=.5f,val w:Float=.65f,val h:Float=.30f,val rotation:Float=0f,
  val photo:String="",val zoom:Float=1f,val px:Float=0f,val py:Float=0f,val photoRotation:Float=0f,
  val brightness:Float=0f,val contrast:Float=1f,val saturation:Float=1f,
@@ -79,6 +80,8 @@ put("tail",tail)
 put("tailSide",tailSide)
 put("tailLean",tailLean)
  put("vertices",JSONArray().apply { vertices.forEach{put(JSONArray().put(it.first).put(it.second))} })
+ put("extraContours",JSONArray().apply{extraContours.forEach{contour->put(JSONArray().apply{contour.forEach{put(JSONArray().put(it.first).put(it.second))}})}})
+ put("photoBounds",JSONArray().apply{photoBounds.forEach{put(it)}})
 }
 fun layerFromJson(j:JSONObject):StudioLayer = StudioLayer(
 id=j.optString("id",StudioLayer().id),
@@ -116,6 +119,8 @@ vertical=j.optBoolean("vertical",StudioLayer().vertical),
 tail=j.optDouble("tail",.3).toFloat(),
 tailSide=j.optInt("tailSide",0).coerceIn(0,3),
 tailLean=j.optDouble("tailLean",.05).toFloat(),
+extraContours=j.optJSONArray("extraContours")?.let{a->(0 until a.length()).map{index->a.getJSONArray(index).let{b->(0 until b.length()).map{b.getJSONArray(it).let{p->p.getDouble(0).toFloat() to p.getDouble(1).toFloat()}}}}}?:emptyList(),
+photoBounds=j.optJSONArray("photoBounds")?.let{a->(0 until a.length()).map{a.getDouble(it).toFloat()}}?:emptyList(),
 vertices=j.optJSONArray("vertices")?.let{a->(0 until a.length()).map{a.getJSONArray(it).let{p->p.getDouble(0).toFloat() to p.getDouble(1).toFloat()}}}?:emptyList())
 fun StudioProject.toJson():JSONObject=JSONObject().put("bg",bg).put("bg2",bg2).put("gradient",gradient).put("backgroundPhoto",backgroundPhoto).put("bgZoom",bgZoom).put("bgX",bgX).put("bgY",bgY).put("bgRotation",bgRotation).put("layers",JSONArray().apply{layers.forEach{put(it.toJson())}})
 fun projectFromJson(j:JSONObject):StudioProject=StudioProject(j.getJSONArray("layers").let{a->(0 until a.length()).map{layerFromJson(a.getJSONObject(it))}},j.optInt("bg",0xffeeecec.toInt()),j.optInt("bg2",Color.WHITE),j.optBoolean("gradient"),j.optString("backgroundPhoto"),j.optDouble("bgZoom",1.0).toFloat(),j.optDouble("bgX",0.0).toFloat(),j.optDouble("bgY",0.0).toFloat(),j.optDouble("bgRotation",0.0).toFloat())
