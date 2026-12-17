@@ -12,6 +12,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.platform.LocalView
+import android.app.Activity
+import android.view.DragEvent
+import android.graphics.Region
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -46,13 +51,14 @@ import java.util.UUID
 private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val dx=(x-l.cx)*1440f;val dy=(y-l.cy)*3120f;val a=-l.rotation*PI/180
  val xx=(dx*cos(a)-dy*sin(a)).toFloat();val yy=(dx*sin(a)+dy*cos(a)).toFloat()
- return abs(xx)<=l.w*720 && abs(yy)<=l.h*1560
+ if(l.kind!="photo"&&l.kind!="shape")return abs(xx)<=l.w*720 && abs(yy)<=l.h*1560
+ val p=studioPath(l,l.w*1440f,l.h*3120f);val region=Region();region.setPath(p,Region(-10000,-10000,10000,10000));return region.contains(xx.toInt(),yy.toInt())
 }
-private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
+private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  val pts=if(l.shape==16&&l.vertices.size>=3)l.vertices else listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)
  fun cut(low:Boolean):List<Pair<Float,Float>>{
  val result=mutableListOf<Pair<Float,Float>>()
- fun axis(p:Pair<Float,Float>)=if(vertical)p.first else p.second
+ fun axis(p:Pair<Float,Float>)=when(direction){0->p.first;1->p.second;else->(p.first+p.second)/2}
  fun inside(p:Pair<Float,Float>)=if(low)axis(p)<=.49f else axis(p)>=.51f
  val limit=if(low).49f else .51f
  pts.forEachIndexed{i,a->val b=pts[(i+1)%pts.size];if(inside(a))result.add(a);if(inside(a)!=inside(b)){val t=(limit-axis(a))/(axis(b)-axis(a));result.add((a.first+(b.first-a.first)*t) to (a.second+(b.second-a.second)*t))}}
@@ -91,8 +97,22 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  val multi=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
  try{val added=uris.map{StudioLayer(photo=storage.importPhoto(it))};if(added.isNotEmpty()){change(project.copy(layers=project.layers+added));choose(added.last().id)}}catch(e:Exception){toast("사진 가져오기 실패")}
  }
+ val view=LocalView.current
+ val onDrop by rememberUpdatedState<(DragEvent)->Boolean>({ event->
+ val activity=context as? Activity
+ val permission=activity?.requestDragAndDropPermissions(event)
+ try{
+ val items=event.clipData
+ val added=(0 until (items?.itemCount?:0)).mapNotNull{i->items?.getItemAt(i)?.uri}.filter{it.scheme=="content"}.map{StudioLayer(photo=storage.importPhoto(it))}
+ if(added.isNotEmpty()){change(project.copy(layers=project.layers+added));choose(added.last().id);true}else false
+ }catch(e:Exception){toast("드롭한 사진을 열 수 없습니다");false}finally{permission?.release()}
+ })
+ DisposableEffect(view){
+ view.setOnDragListener{_,event->when(event.action){DragEvent.ACTION_DRAG_STARTED->event.clipDescription?.hasMimeType("image/*")==true;DragEvent.ACTION_DROP->onDrop(event);else->true}}
+ onDispose{view.setOnDragListener(null)}
+ }
  val layer=project.layers.firstOrNull{it.id==selected}
- val preview=remember(project){renderStudio(project,360,780,storage::bitmap).asImageBitmap()}
+ val preview=remember(project,selected){renderStudio(project,360,780,storage::bitmap,selected).asImageBitmap()}
  val currentProject by rememberUpdatedState(project)
  val currentSelected by rememberUpdatedState(selected)
  val currentMode by rememberUpdatedState(dragMode)
@@ -103,7 +123,8 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
  Image(preview,"배경화면 미리보기",Modifier.height(350.dp).aspectRatio(1440f/3120f)
  .pointerInput(Unit){detectTapGestures{pos->val x=pos.x/size.width;val y=pos.y/size.height;choose(currentProject.layers.lastOrNull{!it.hidden&&pointInside(it,x,y)}?.id)}}
- .pointerInput(Unit){
+ .pointerInput(dragMode){
+ if(dragMode==3)return@pointerInput
  var active:String?=null
  detectDragGestures(onDragStart={
  val l=currentProject.layers.firstOrNull{it.id==currentSelected&&!it.locked&&!it.hidden}
@@ -119,10 +140,17 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  }},record=false)
  }
  }
+ }
+ .pointerInput(dragMode){
+ if(dragMode!=3)return@pointerInput
+ detectTransformGestures{_,pan,zoom,rotation->
+ val id=currentSelected
+ if(id!=null)updateLayer(id,{l->l.copy(zoom=(l.zoom*zoom).coerceIn(.1f,5f),photoRotation=(l.photoRotation+rotation)%360,px=(l.px+pan.x/size.width/l.w).coerceIn(-2f,2f),py=(l.py+pan.y/size.height/l.h).coerceIn(-2f,2f))})
+ }
  },contentScale=ContentScale.FillBounds)
  }
  Text("1440 × 3120 · "+(layer?.let{it.kind+" 선택"}?:"선택 없음"))
- Choices(listOf("레이어 이동","사진 이동","꼭짓점 이동"),dragMode){dragMode=it}
+ Choices(listOf("레이어 이동","사진 이동","꼭짓점 이동","사진 핀치·회전"),dragMode){dragMode=it}
  Choices(listOf("템플릿","사진","프레임","글자","만화","배경","레이어","저장"),section){section=it}
  when(section){
  0->{
@@ -147,6 +175,19 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  }
  2->{
  TextButton(onClick={add(StudioLayer())}){Text("프레임 추가")}
+ Text("전체 프레임 조절 (잠금 제외)")
+ fun group(dx:Float=0f,dy:Float=0f,scale:Float=1f,angle:Float=0f,gap:Float=1f){
+ val a=angle*PI/180
+ change(project.copy(layers=project.layers.map{l->
+ if(l.locked||(l.kind!="photo"&&l.kind!="shape"))l else {
+ val x=(l.cx-.5f)*1440f*scale;val y=(l.cy-.5f)*3120f*scale
+ l.copy(cx=.5f+(x*cos(a)-y*sin(a)).toFloat()/1440f+dx,cy=.5f+(x*sin(a)+y*cos(a)).toFloat()/3120f+dy,w=(l.w*scale*gap).coerceIn(.02f,2f),h=(l.h*scale*gap).coerceIn(.02f,2f),rotation=(l.rotation+angle)%360)
+ }}))
+ }
+ Actions{TextButton(onClick={group(dx=-.01f)}){Text("←")};TextButton(onClick={group(dx=.01f)}){Text("→")};TextButton(onClick={group(dy=-.01f)}){Text("↑")};TextButton(onClick={group(dy=.01f)}){Text("↓")}}
+ Actions{TextButton(onClick={group(scale=1.05f)}){Text("묶음 확대")};TextButton(onClick={group(scale=.95f)}){Text("묶음 축소")};TextButton(onClick={group(angle=5f)}){Text("묶음 회전 +")};TextButton(onClick={group(angle=-5f)}){Text("묶음 회전 −")}}
+ Actions{TextButton(onClick={group(gap=.96f)}){Text("컷 간격 늘리기")};TextButton(onClick={group(gap=1.04f)}){Text("컷 간격 줄이기")}}
+ 
  if(layer!=null){
  val l=layer
  if(l.kind=="photo"||l.kind=="shape"){
@@ -158,7 +199,7 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  Num("꼭짓점 Y",l.vertices[vi].second,-1f..2f,!l.locked){v->updateLayer(l.id,{it.copy(vertices=it.vertices.mapIndexed{i,p->if(i==vi)p.first to v else p})})}
  Actions{TextButton(onClick={updateLayer(l.id,{val a=it.vertices[vi];val b=it.vertices[(vi+1)%it.vertices.size];it.copy(vertices=it.vertices.toMutableList().apply{add(vi+1,(a.first+b.first)/2 to (a.second+b.second)/2)})})}){Text("점 추가")};TextButton(enabled=l.vertices.size>3,onClick={updateLayer(l.id,{it.copy(vertices=it.vertices.filterIndexed{i,_->i!=vi})});vertex=0}){Text("점 삭제")}}
  }
- Actions{listOf(true,false).forEach{vertical->TextButton(enabled=!l.locked,onClick={val parts=splitLayer(l,vertical);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(if(vertical)"좌우 분할" else "상하 분할")}}}
+ Actions{listOf(0,1,2).forEach{direction->TextButton(enabled=!l.locked,onClick={val parts=splitLayer(l,direction);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(listOf("좌우 분할","상하 분할","사선 분할")[direction])}}}
  TextButton(onClick={mergeId=l.id;toast("병합할 다른 프레임을 선택하세요")}){Text("병합 대상 지정")}
  if(mergeId!=null&&mergeId!=l.id){TextButton(onClick={
  val other=project.layers.firstOrNull{it.id==mergeId}
@@ -204,6 +245,12 @@ private fun splitLayer(l:StudioLayer,vertical:Boolean):List<StudioLayer>{
  FilterChip(project.gradient,{change(project.copy(gradient=!project.gradient))},{Text("그라데이션")})
  if(project.gradient)ColorField("두 번째 색",project.bg2){change(project.copy(bg2=it))}
  Actions{TextButton(onClick={pickTarget="background";picker.launch("image/*")}){Text("배경 사진")};TextButton(onClick={change(project.copy(backgroundPhoto=""))}){Text("배경 사진 삭제")}}
+ if(project.backgroundPhoto.isNotEmpty()){
+ Num("배경 확대",project.bgZoom,.1f..5f){change(project.copy(bgZoom=it))}
+ Num("배경 가로 위치",project.bgX,-1f..1f){change(project.copy(bgX=it))}
+ Num("배경 세로 위치",project.bgY,-1f..1f){change(project.copy(bgY=it))}
+ Num("배경 회전",project.bgRotation,-180f..180f){change(project.copy(bgRotation=it))}
+ }
  }
  6->{
  project.layers.asReversed().forEachIndexed{i,l->Actions{FilterChip(l.id==selected,{choose(l.id)},{Text((project.layers.size-i).toString()+" "+l.kind)});TextButton(onClick={updateLayer(l.id,{it.copy(locked=!it.locked)},true)}){Text(if(l.locked)"잠금 해제" else "잠금")};TextButton(onClick={updateLayer(l.id,{it.copy(hidden=!it.hidden)},true)}){Text(if(l.hidden)"표시" else "숨김")}}}
