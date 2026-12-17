@@ -9,7 +9,7 @@ data class StudioLayer(
  val vertices:List<Pair<Float,Float>> = emptyList(),
  val extraContours:List<List<Pair<Float,Float>>> = emptyList(),val photoBounds:List<Float> = emptyList(),
  val cx:Float=.5f,val cy:Float=.5f,val w:Float=.65f,val h:Float=.30f,val rotation:Float=0f,
- val photo:String="",val zoom:Float=1f,val px:Float=0f,val py:Float=0f,val photoRotation:Float=0f,
+ val photo:String="",val zoom:Float=1f,val px:Float=0f,val py:Float=0f,val photoRotation:Float=0f,val mirrorPhoto:Boolean=false,
  val brightness:Float=0f,val contrast:Float=1f,val saturation:Float=1f,
  val border:Float=4f,val borderColor:Int=Color.BLACK,val fill:Int=Color.WHITE,
  val opacity:Float=1f,val hidden:Boolean=false,val locked:Boolean=false,
@@ -57,6 +57,7 @@ put("zoom",zoom)
 put("px",px)
 put("py",py)
 put("photoRotation",photoRotation)
+put("mirrorPhoto",mirrorPhoto)
 put("brightness",brightness)
 put("contrast",contrast)
 put("saturation",saturation)
@@ -97,6 +98,7 @@ zoom=j.optDouble("zoom",StudioLayer().zoom.toDouble()).toFloat(),
 px=j.optDouble("px",StudioLayer().px.toDouble()).toFloat(),
 py=j.optDouble("py",StudioLayer().py.toDouble()).toFloat(),
 photoRotation=j.optDouble("photoRotation",StudioLayer().photoRotation.toDouble()).toFloat(),
+mirrorPhoto=j.optBoolean("mirrorPhoto",false),
 brightness=j.optDouble("brightness",StudioLayer().brightness.toDouble()).toFloat(),
 contrast=j.optDouble("contrast",StudioLayer().contrast.toDouble()).toFloat(),
 saturation=j.optDouble("saturation",StudioLayer().saturation.toDouble()).toFloat(),
