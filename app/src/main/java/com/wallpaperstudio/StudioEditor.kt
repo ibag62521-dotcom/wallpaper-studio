@@ -12,7 +12,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalView
 import android.app.Activity
 import android.view.DragEvent
@@ -62,18 +68,6 @@ private fun pointInside(l:StudioLayer,x:Float,y:Float):Boolean{
  val xx=(dx*cos(a)-dy*sin(a)).toFloat();val yy=(dx*sin(a)+dy*cos(a)).toFloat()
  if(l.kind!="photo"&&l.kind!="shape")return abs(xx)<=l.w*720 && abs(yy)<=l.h*1560
  val p=studioPath(l,l.w*1440f,l.h*3120f);val region=Region();region.setPath(p,Region(-10000,-10000,10000,10000));return region.contains(xx.toInt(),yy.toInt())
-}
-private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
- val pts=layerPolygon(l)
- fun cut(low:Boolean):List<Pair<Float,Float>>{
- val result=mutableListOf<Pair<Float,Float>>()
- fun axis(p:Pair<Float,Float>)=when(direction){0->p.first;1->p.second;else->(p.first+p.second)/2}
- fun inside(p:Pair<Float,Float>)=if(low)axis(p)<=.49f else axis(p)>=.51f
- val limit=if(low).49f else .51f
- pts.forEachIndexed{i,a->val b=pts[(i+1)%pts.size];if(inside(a))result.add(a);if(inside(a)!=inside(b)){val t=(limit-axis(a))/(axis(b)-axis(a));result.add((a.first+(b.first-a.first)*t) to (a.second+(b.second-a.second)*t))}}
- return result
- }
- return listOf(cut(true),cut(false)).filter{it.size>=3}.map{p->l.copy(id=UUID.randomUUID().toString(),shape=16,vertices=p)}
 }
 @Composable fun StudioEditor(onUpdate:()->Unit){
  val context=LocalContext.current
@@ -170,9 +164,37 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  }
  .pointerInput(dragMode){
  if(dragMode!=3)return@pointerInput
- detectTransformGestures{_,pan,zoom,rotation->
+ awaitEachGesture {
+ awaitFirstDown(requireUnconsumed=false)
  val id=currentSelected
- if(id!=null)updateLayer(id,{l->l.copy(zoom=(l.zoom*zoom).coerceIn(.1f,5f),photoRotation=(l.photoRotation+rotation)%360,px=(l.px+pan.x/size.width/l.w).coerceIn(-2f,2f),py=(l.py+pan.y/size.height/l.h).coerceIn(-2f,2f))})
+ val initial=currentProject.layers.firstOrNull{it.id==id&&it.kind=="photo"&&!it.locked&&!it.hidden&&it.photo.isNotEmpty()}
+ var recorded=false
+ do{
+ val event=awaitPointerEvent()
+ if(event.changes.any{it.isConsumed})break
+ if(initial!=null&&event.changes.count{it.pressed&&it.previousPressed}>=2){
+ val zoom=event.calculateZoom();val rotation=event.calculateRotation();val pan=event.calculatePan()
+ val pivot=event.calculateCentroid(useCurrent=false)
+ if(pivot.x.isFinite()&&pivot.y.isFinite()&&zoom.isFinite()&&rotation.isFinite()&&(abs(zoom-1f)>.0001f||abs(rotation)>.001f||pan.getDistance()>.01f)){
+ if(!recorded){snapshot();recorded=true}
+ updateLayer(initial.id,{l->
+ val w=l.w*1440f;val h=l.h*3120f
+ val oldPivot=worldToLocal(l,pivot.x/size.width*1440f to pivot.y/size.height*3120f)
+ val newPivot=worldToLocal(l,(pivot.x+pan.x)/size.width*1440f to (pivot.y+pan.y)/size.height*3120f)
+ val oldX=(oldPivot.first-.5f)*w;val oldY=(oldPivot.second-.5f)*h
+ val newX=(newPivot.first-.5f)*w;val newY=(newPivot.second-.5f)*h
+ val rect=studioPhotoRect(l)
+ val dx=rect.centerX()+l.px*w-oldX;val dy=rect.centerY()+l.py*h-oldY
+ val nextZoom=(l.zoom*zoom).coerceIn(.1f,5f);val k=nextZoom/l.zoom
+ val a=rotation*PI/180
+ val x=newX+k*(dx*cos(a)-dy*sin(a)).toFloat()
+ val y=newY+k*(dx*sin(a)+dy*cos(a)).toFloat()
+ l.copy(zoom=nextZoom,photoRotation=((l.photoRotation+rotation+180f)%360f+360f)%360f-180f,px=((x-rect.centerX())/w).coerceIn(-2f,2f),py=((y-rect.centerY())/h).coerceIn(-2f,2f))
+ },record=false)
+ event.changes.forEach{if(it.positionChanged())it.consume()}
+ }
+ }
+ }while(event.changes.any{it.pressed})
  }
  },contentScale=ContentScale.FillBounds)
  }
@@ -228,10 +250,16 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  val thumb=remember(v){renderStudio(StudioProject(listOf(StudioLayer(shape=v,w=.68f,h=.34f))),96,208,{null}).asImageBitmap()}
  Column(Modifier.width(92.dp).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
  Image(thumb,n,Modifier.height(78.dp).aspectRatio(1440f/3120f))
- FilterChip(l.shape==v,{updateLayer(l.id,{it.copy(shape=v,vertices=if(v==16&&it.vertices.isEmpty())listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f)else it.vertices,w=if(v==1||v==3)(it.h*3120f/1440f).coerceAtMost(2f) else it.w)})},{Text(n,maxLines=2)})
+ FilterChip(l.shape==v,{updateLayer(l.id,{it.copy(shape=v,vertices=if(v==16)layerPolygon(it)else emptyList(),extraContours=if(v==16&&it.shape==16)it.extraContours else emptyList(),photoBounds=emptyList(),w=if(v==1||v==3)(it.h*3120f/1440f).coerceAtMost(2f) else it.w)})},{Text(n,maxLines=2)})
  }
  }}
  if(l.shape==16&&l.vertices.isNotEmpty()){
+ if(l.extraContours.isNotEmpty()){
+ Text("복합 프레임: 경계를 선택하여 꼭짓점을 편집하세요")
+ Choices((0..l.extraContours.size).map{"경계 "+(it+1)},0){index->
+ if(index>0){updateLayer(l.id,{val contours=listOf(it.vertices)+it.extraContours;it.copy(vertices=contours[index],extraContours=contours.filterIndexed{i,_->i!=index})});vertex=0}
+ }
+ }
  val vi=vertex.coerceIn(l.vertices.indices)
  Choices(l.vertices.indices.map{"점 "+(it+1)},vi){vertex=it;dragMode=2}
  Num("꼭짓점 X",l.vertices[vi].first,-1f..2f,!l.locked){v->updateLayer(l.id,{it.copy(vertices=it.vertices.mapIndexed{i,p->if(i==vi)v to p.second else p})})}
@@ -244,13 +272,13 @@ private fun splitLayer(l:StudioLayer,direction:Int):List<StudioLayer>{
  Actions{TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,0f,3f)})}){Text("각도 +3°")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,0f,-3f)})}){Text("각도 −3°")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,10f,0f)})}){Text("경계 +10")};TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{adjustEdge(it,vertex,-10f,0f)})}){Text("경계 −10")}}
  TextButton(enabled=!l.locked,onClick={updateLayer(l.id,{alignEdge(it,vertex,project.layers,edgeGap)})}){Text("인접 경계 자동 정렬")}
  }
- Actions{listOf(0,1,2).forEach{direction->TextButton(enabled=!l.locked,onClick={val parts=splitLayer(l,direction);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(listOf("좌우 분할","상하 분할","사선 분할")[direction])}}}
+ Actions{listOf(0,1,2).forEach{direction->TextButton(enabled=!l.locked,onClick={val parts=splitStudioPanel(l,direction,edgeGap);if(parts.size==2){change(project.copy(layers=project.layers.flatMap{if(it.id==l.id)parts else listOf(it)}));choose(parts.first().id)}else toast("분할할 수 없는 모양")}){Text(listOf("좌우 분할","상하 분할","사선 분할")[direction])}}}
  TextButton(onClick={mergeId=l.id;toast("병합할 다른 프레임을 선택하세요")}){Text("병합 대상 지정")}
  if(mergeId!=null&&mergeId!=l.id){TextButton(onClick={
  val other=project.layers.firstOrNull{it.id==mergeId}
  if(other!=null&&!other.locked&&!l.locked&&(other.kind=="photo"||other.kind=="shape")){
  val merged=mergePanels(l,other)
- change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null
+ if(merged!=null){change(project.copy(layers=project.layers.filter{it.id!=other.id}.map{if(it.id==l.id)merged else it}));mergeId=null}else toast("병합할 수 없는 모양")
  }}){Text("두 컷 병합 (선택 사진 유지)")}}
  }
  Num("가로 크기",l.w,.02f..2f,!l.locked){v->updateLayer(l.id,{if(it.kind in listOf("photo","shape")&&it.shape in listOf(1,3))it.copy(w=v,h=v*1440f/3120f)else it.copy(w=v)})}
@@ -332,8 +360,9 @@ private fun saveWallpaper(context:Context,project:StudioProject,storage:StudioSt
  val values=ContentValues().apply{put(MediaStore.Images.Media.DISPLAY_NAME,"Wallpaper_"+System.currentTimeMillis()+".png");put(MediaStore.Images.Media.MIME_TYPE,"image/png");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/WallpaperStudio");put(MediaStore.Images.Media.IS_PENDING,1)}
  val uri=resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:error("저장 실패")
  try{
- val bitmap=renderStudio(project,1440,3120,storage::exportBitmap,releasePhotos=true)
+ storage.clearPreviewCache()
+ val bitmap=renderStudio(project,1440,3120,{null},releasePhotos=true,exportPhoto=storage::exportBitmap)
  try{resolver.openOutputStream(uri)?.use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}?:error("저장 실패")}finally{bitmap.recycle()}
  resolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)
- }catch(e:Exception){resolver.delete(uri,null,null);throw e}
+ }catch(e:Throwable){resolver.delete(uri,null,null);if(e is OutOfMemoryError)throw java.io.IOException("메모리가 부족합니다",e);throw e}
 }
