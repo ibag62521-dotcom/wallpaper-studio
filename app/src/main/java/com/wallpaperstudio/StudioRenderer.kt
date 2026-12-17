@@ -3,7 +3,7 @@ import android.graphics.*
 import kotlin.math.*
 
 fun studioPath(l:StudioLayer,w:Float,h:Float):Path {
- val p=Path();val rect=RectF(-w/2,-h/2,w/2,h/2)
+ val p=Path();val side=min(w,h);val rect=if(l.shape==1||l.shape==3)RectF(-side/2,-side/2,side/2,side/2)else RectF(-w/2,-h/2,w/2,h/2)
  fun point(x:Float,y:Float)=((x-.5f)*w) to ((y-.5f)*h)
  fun poly(points:List<Pair<Float,Float>>){points.map{point(it.first,it.second)}.forEachIndexed{i,v->if(i==0)p.moveTo(v.first,v.second) else p.lineTo(v.first,v.second)};p.close()}
  fun pts(vararg f:Float)=f.toList().chunked(2).map{it[0] to it[1]}
@@ -33,12 +33,12 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  if(project.gradient){p.shader=LinearGradient(0f,0f,1440f,3120f,project.bg,project.bg2,Shader.TileMode.CLAMP);c.drawRect(0f,0f,1440f,3120f,p);p.shader=null}
  fun image(img:Bitmap,rect:RectF,zoom:Float=1f,x:Float=0f,y:Float=0f,rotation:Float=0f){
  val scale=max(rect.width()/img.width,rect.height()/img.height)*zoom
- c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
+ c.save();c.translate(rect.centerX()+x,rect.centerY()+y);c.rotate(rotation);c.scale(scale,scale);p.alpha=255;c.drawBitmap(img,-img.width/2f,-img.height/2f,p);c.restore()
  }
  if(project.backgroundPhoto.isNotEmpty())photo(project.backgroundPhoto)?.let{image(it,RectF(0f,0f,1440f,3120f),project.bgZoom,project.bgX*1440f,project.bgY*3120f,project.bgRotation)}
  for(l in project.layers.filter{!it.hidden}){
  val w=l.w*1440f;val h=l.h*3120f;val alpha=(l.opacity*255).toInt().coerceIn(0,255)
- c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);c.saveLayerAlpha(-w*2,-h*2,w*2,h*2,alpha)
+ c.save();c.translate(l.cx*1440f,l.cy*3120f);c.rotate(l.rotation);c.saveLayerAlpha(null,alpha)
  val rect=RectF(-w/2,-h/2,w/2,h/2);val path=studioPath(l,w,h)
  fun fillPath(color:Int){p.color=color;p.style=Paint.Style.FILL;c.drawPath(path,p)}
  fun strokePath(){if(l.border>0){p.color=l.borderColor;p.strokeWidth=l.border;p.style=Paint.Style.STROKE;c.drawPath(path,p);p.style=Paint.Style.FILL}}
@@ -46,8 +46,9 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  fillPath(l.fill)
  if(l.kind=="photo"&&l.photo.isNotEmpty())photo(l.photo)?.let{img->
  c.save();c.clipPath(path)
- val inner=when(l.shape){13->RectF(rect.left+w*.06f,rect.top+h*.04f,rect.right-w*.06f,rect.bottom-h*.19f);14->RectF(rect.left+w*.04f,rect.top+h*.15f,rect.right-w*.04f,rect.bottom-h*.15f);else->rect}
- c.clipRect(inner)
+ val pathBounds=RectF();path.computeBounds(pathBounds,true)
+ val inner=when(l.shape){13->RectF(rect.left+w*.06f,rect.top+h*.04f,rect.right-w*.06f,rect.bottom-h*.19f);14->RectF(rect.left+w*.04f,rect.top+h*.15f,rect.right-w*.04f,rect.bottom-h*.15f);else->pathBounds}
+ if(l.shape==13||l.shape==14)c.clipRect(inner)
  val matrix=ColorMatrix().apply{setSaturation(l.saturation)}
  val k=l.contrast;val t=(1-k)*128+l.brightness
  matrix.postConcat(ColorMatrix(floatArrayOf(k,0f,0f,0f,t,0f,k,0f,0f,t,0f,0f,k,0f,t,0f,0f,0f,1f,0f)))
@@ -64,11 +65,19 @@ fun renderStudio(project:StudioProject,width:Int,height:Int,photo:(String)->Bitm
  };c.restore()
  }else{
  if(l.kind=="bubble"){
- val bubble=Path();when(l.shape){0,1->bubble.addOval(RectF(rect.left,rect.top,rect.right,rect.bottom-h*.18f),Path.Direction.CW)
- 2->{for(i in 0 until 32){val a=2*PI*i/32;val rr=if(i%2==0).5 else .40;val x=(cos(a)*w*rr).toFloat();val y=(sin(a)*h*rr*.8).toFloat();if(i==0)bubble.moveTo(x,y) else bubble.lineTo(x,y)};bubble.close()}
- else->bubble.addRoundRect(RectF(rect.left,rect.top,rect.right,rect.bottom-h*.18f),8f,8f,Path.Direction.CW)}
- if(l.shape==1){bubble.addCircle(l.tail*w-w/2,h*.43f,h*.055f,Path.Direction.CW);bubble.addCircle(l.tail*w-w/2-10f,h*.52f,h*.027f,Path.Direction.CW)}
- else{val tx=l.tail*w-w/2;bubble.moveTo(tx-w*.09f,h*.24f);bubble.lineTo(tx+w*.05f,h*.5f);bubble.lineTo(tx+w*.09f,h*.24f);bubble.close()}
+ // Draw the body and tail separately in local coordinates, then union them.
+ val body=Path();val bubble=Path();val bodyRect=RectF(rect)
+ when(l.tailSide){0->bodyRect.bottom-=h*.18f;1->bodyRect.top+=h*.18f;2->bodyRect.left+=w*.18f;3->bodyRect.right-=w*.18f}
+ when(l.shape){0,1->body.addOval(bodyRect,Path.Direction.CW)
+ 2->{for(i in 0 until 32){val a=2*PI*i/32;val rr=if(i%2==0).5 else .40;val x=bodyRect.centerX()+(cos(a)*bodyRect.width()*rr).toFloat();val y=bodyRect.centerY()+(sin(a)*bodyRect.height()*rr).toFloat();if(i==0)body.moveTo(x,y) else body.lineTo(x,y)};body.close()}
+ else->body.addRoundRect(bodyRect,8f,8f,Path.Direction.CW)}
+ val t=l.tail.coerceIn(.12f,.88f);val horizontal=l.tailSide<2
+ val x=when(l.tailSide){2->bodyRect.left+bodyRect.width()*.12f;3->bodyRect.right-bodyRect.width()*.12f;else->bodyRect.left+bodyRect.width()*t}
+ val y=when(l.tailSide){0->bodyRect.bottom-bodyRect.height()*.12f;1->bodyRect.top+bodyRect.height()*.12f;else->bodyRect.top+bodyRect.height()*t}
+ val ex=when(l.tailSide){2->rect.left;3->rect.right;else->(x+l.tailLean*w).coerceIn(rect.left,rect.right)}
+ val ey=when(l.tailSide){0->rect.bottom;1->rect.top;else->(y+l.tailLean*h).coerceIn(rect.top,rect.bottom)}
+ if(l.shape==1){bubble.addCircle(x+(ex-x)*.62f,y+(ey-y)*.62f,min(w,h)*.055f,Path.Direction.CW);bubble.addCircle(ex,ey,min(w,h)*.028f,Path.Direction.CW);bubble.addPath(body)}
+ else{val base=if(horizontal)w*.08f else h*.08f;bubble.moveTo(x-if(horizontal)base else 0f,y-if(horizontal)0f else base);bubble.lineTo(ex,ey);bubble.lineTo(x+if(horizontal)base else 0f,y+if(horizontal)0f else base);bubble.close();bubble.op(body,Path.Op.UNION)}
  p.color=l.fill;c.drawPath(bubble,p);if(l.border>0){p.style=Paint.Style.STROKE;p.strokeWidth=l.border;p.color=l.borderColor;c.drawPath(bubble,p);p.style=Paint.Style.FILL}
  }
  p.typeface=Typeface.create(l.font,(if(l.bold)Typeface.BOLD else 0) or (if(l.italic)Typeface.ITALIC else 0));p.textSize=l.fontSize;p.color=l.textColor
